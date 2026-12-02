@@ -80,6 +80,22 @@ function healthServer() {
   if (!port) return;
   http
     .createServer((req, res) => {
+      // Live pairing code page: WhatsApp kills each code after ~2 min, so the
+      // code must be read fresh, not passed through chat. Auto-refreshes.
+      if (req.url === '/pairing') {
+        const age = latestPairing.code ? Math.round((Date.now() - latestPairing.at) / 1000) : null;
+        let body;
+        if (linked) {
+          body = `<h1>${config.botName} is linked to WhatsApp</h1><p>You can close this page.</p>`;
+        } else if (latestPairing.code && age < 180) {
+          body = `<h1>Your pairing code</h1><div class="code">${latestPairing.code}</div><p class="age">Printed ${age}s ago &mdash; codes change every ~2 minutes.</p><p>WhatsApp &rarr; Linked devices &rarr; Link with phone number &rarr; enter this code.<br>If it fails, refresh this page for the newest code.</p>`;
+        } else {
+          body = `<h1>Waiting for a pairing code&hellip;</h1><p>This page refreshes itself.</p>`;
+        }
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="10"><title>${config.botName} pairing</title><style>body{font-family:sans-serif;text-align:center;padding:40px 16px;background:#111;color:#eee}h1{font-size:22px}.code{font-size:48px;letter-spacing:6px;font-weight:700;margin:24px 0;font-family:monospace}.age{color:#aaa}</style></head><body>${body}</body></html>`);
+        return;
+      }
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.end(`${config.botName} is running\n`);
     })
@@ -89,6 +105,8 @@ function healthServer() {
 
 let current = null; // the live socket
 let reconnectDelay = 2000;
+let latestPairing = { code: null, at: 0 }; // live pairing code + when it was printed
+let linked = false; // set once the bot connects to WhatsApp
 
 async function start() {
   if (current) {
@@ -190,6 +208,7 @@ async function start() {
     setTimeout(async () => {
       try {
         const code = await sock.requestPairingCode(config.ownerNumber);
+        latestPairing = { code, at: Date.now() };
         console.log(`\nPairing code: ${code}\nWhatsApp > Linked devices > Link with phone number\n`);
       } catch (e) {
         console.error('Could not get pairing code:', e.message);
@@ -201,6 +220,7 @@ async function start() {
     if (qr && !config.usePairingCode) qrcode.generate(qr, { small: true });
 
     if (connection === 'open') {
+      linked = true;
       console.log(`${config.botName} connected to WhatsApp.`);
       scheduler.setSocket(sock); // re-arms saved close/open/temp-kick timers
       updates.start(sock); // DMs the owner when new commits land on GitHub
@@ -216,6 +236,7 @@ async function start() {
       const code = lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.loggedOut) {
         fs.rmSync('session', { recursive: true, force: true });
+        fs.mkdirSync('session', { recursive: true });
         remote.wipeSession().catch(() => {});
         // While still waiting for the first pairing, a logout just means the
         // pending code died (WhatsApp drops idle pairing sockets after ~2 min).
