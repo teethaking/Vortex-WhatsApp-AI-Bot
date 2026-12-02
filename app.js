@@ -10,10 +10,13 @@ const {
   DisconnectReason,
   fetchLatestBaileysVersion,
   makeCacheableSignalKeyStore,
-  Browsers,
   generateMessageIDV2,
   proto,
 } = require('@whiskeysockets/baileys');
+const { installSoundStickerSupport } = require('./lib/soundsticker');
+// Sound stickers (.s+a) need Baileys' protobuf patched so it can send (and read)
+// stickers with audio attached. Installed once, before the socket is created.
+installSoundStickerSupport(proto, console);
 // libsignal dumps whole session objects (including private keys) to the log on every key rotation.
 const realInfo = console.info.bind(console);
 console.info = (first, ...rest) => {
@@ -104,7 +107,12 @@ async function start() {
   const sock = makeWASocket({
     version,
     logger,
-    browser: Browsers.ubuntu('Chrome'),
+    // Identify as an Android Chrome device, not a desktop browser: WhatsApp withholds
+    // view-once media from linked devices that look like desktops. The installed
+    // Baileys 6.7.24 has no Browsers.android helper (it landed upstream in v7), so this
+    // literal triple is used instead — it is exactly what Browsers.android('Chrome')
+    // returns there: ['Chrome', 'Android', '']. Socket config only, never a pairing site.
+    browser: ['Chrome', 'Android', ''],
     auth: {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, logger),

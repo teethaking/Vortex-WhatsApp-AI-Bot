@@ -1,4 +1,5 @@
-const { makeSticker, toImage } = require('../lib/sticker');
+const { makeSticker, toImage, extractAudio, MAX_SOUND_SECONDS } = require('../lib/sticker');
+const { sendSoundSticker } = require('../lib/soundsticker');
 const { findMedia, downloadMedia } = require('../lib/utils');
 
 /** Find media on the message itself or on the message it replies to. */
@@ -32,6 +33,36 @@ module.exports = {
           author: author || ctx.config.stickerAuthor,
         });
         await ctx.sock.sendMessage(ctx.jid, { sticker }, { quoted: ctx.msg });
+      },
+    },
+    {
+      name: 's+a',
+      aliases: ['stickersound'],
+      desc: 'Reply to a video (or send one with this caption) to make an animated sticker WITH its sound. Videos up to 12 seconds. If the video has no audio it comes back as a normal sticker.',
+      async run(ctx) {
+        const media = pickMedia(ctx);
+        if (!media || media.type !== 'video') {
+          return ctx.reply('Reply to a video with .s+a to make a sticker with sound');
+        }
+        if ((media.node.seconds || 0) > 12) {
+          return ctx.reply('Video is too long for a sound sticker. Keep it under 12 seconds.');
+        }
+
+        const names = ctx.text.trim();
+        const [pack, author] = names.includes('|') ? names.split('|').map((s) => s.trim()) : [];
+        const buf = await downloadMedia(media);
+        const sticker = await makeSticker(buf, {
+          kind: 'video',
+          crop: false,
+          pack: pack || ctx.config.stickerPack,
+          author: author || ctx.config.stickerAuthor,
+        });
+        const sound = await extractAudio(buf, Math.min(media.node.seconds || 0, MAX_SOUND_SECONDS));
+        if (!sound) {
+          await ctx.reply('That video has no audio, sending it as a normal sticker.');
+          return ctx.sock.sendMessage(ctx.jid, { sticker }, { quoted: ctx.msg });
+        }
+        await sendSoundSticker(ctx.sock, ctx.jid, { sticker, ...sound }, { quoted: ctx.msg });
       },
     },
     {

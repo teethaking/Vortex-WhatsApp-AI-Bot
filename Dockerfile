@@ -10,7 +10,8 @@ ENV NODE_ENV=production
 # vendor/ holds the patched libsignal that package.json installs from, so it must exist before npm install
 COPY package*.json ./
 COPY vendor ./vendor
-RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
+# npm ci installs exactly what package-lock.json pins, so CI, Docker and Railway all run the same tree
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY . .
 
 # Keep these on a persistent volume or you will have to re-link after every deploy:

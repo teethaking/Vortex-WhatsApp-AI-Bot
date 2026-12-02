@@ -38,6 +38,21 @@ Upload the project (or the zip), set the start command to `npm start` (or `node 
 
 Fork this repo, then create an app from it (the `app.json` and `heroku.yml` are included, it builds with Docker and installs ffmpeg). Set `SESSION_ID` and `OWNER_NUMBER`. The bot answers a health check on `PORT`, so a web dyno stays up.
 
+### Railway
+
+[![Deploy on Railway](https://railway.app/button.svg)](https://railway.app/new/template?template=https://github.com/teethaking/Voltron-WhatsApp-AI-Bot)
+
+Click the button (or fork the repo and create a Railway project from it), then set these variables:
+
+| Variable | What it is |
+|---|---|
+| `OWNER_NUMBER` | Your WhatsApp number with country code, digits only (required) |
+| `USE_PAIRING_CODE` | `true` — the pairing code prints in the deploy logs |
+| `SESSION_ID` | Leave empty the first time. After linking, send `.exportsession` to the bot and paste the reply here so the login survives redeploys |
+| `DATABASE_URL` | Optional but recommended: add a Postgres service in the same Railway project and use its connection string — the login and settings then survive every redeploy with no relinking |
+
+Steps: deploy, open the deploy logs, copy the `Pairing code: XXXX-XXXX`, link it on your phone (WhatsApp > Linked devices > Link with phone number), then send `.exportsession` to the bot and put the reply in `SESSION_ID` (or add the Postgres service and `DATABASE_URL`). Railway gives the app a `PORT`, so the built-in health page answers it. Railway keeps no disk between deploys, so without `DATABASE_URL` the session is lost on redeploy — either use Postgres (recommended) or add a volume in the service settings mounted at `/app/session` (and another at `/app/data` for settings). ffmpeg comes from the bundled build, nothing extra to install.
+
 ### Docker / VPS
 
 ```bash
@@ -51,7 +66,7 @@ Without Docker: `npm install`, `cp .env.example .env`, edit it, `npm start` (use
 
 ### Keep your login between restarts
 
-`session/` is the WhatsApp login and `data/` holds sudo users, sticker commands, timers, cookies and the menu image. Keep both on hosts with a disk. On hosts without one (Heroku, Koyeb, Render) set `DATABASE_URL` (below, best) or `SESSION_ID` and the bot restores the login on every boot. If the host gives the app a `PORT`, a tiny health page is served there.
+`session/` is the WhatsApp login and `data/` holds sudo users, sticker commands, timers, cookies and the menu image. Keep both on hosts with a disk. On hosts without one (Heroku, Koyeb, Render, Railway) set `DATABASE_URL` (below, best) or `SESSION_ID` and the bot restores the login on every boot. If the host gives the app a `PORT`, a tiny health page is served there.
 
 ### Common deploy errors
 
@@ -80,6 +95,7 @@ Set `DATABASE_URL` to any Postgres connection string (Neon, Supabase, Railway, H
 | Command | What it does |
 |---|---|
 | `.s` | Reply to an image/video/GIF to make a sticker. `.s crop`, `.s pack\|author` |
+| `.s+a` | Reply to a video (or send one with this caption) to make an animated sticker WITH its sound. Up to 12 seconds. If the video has no audio it comes back as a normal sticker |
 | `.toimg` | Reply to a sticker to get a PNG |
 | `.dl <link>` | Download a video (YouTube, TikTok, Instagram, Facebook, X, Reddit, Pinterest...). Aliases: `.tiktok` `.insta` `.fb` `.twitter` `.reddit` `.pin` |
 | `.audio <link>` | Link to mp3 |
@@ -200,6 +216,10 @@ The bot answers WhatsApp's resend requests for everything it sends (including se
 ## View-once note
 
 Incoming view-once files are downloaded the moment they arrive and kept in `data/vo` for 24 hours (the latest 40), and recent media messages are remembered in `data/msgcache.json`, so `.vv`, `.save` and emoji saving still work after the bot restarts. Keep `data/` between restarts.
+
+**Auto-save to your DM.** Set `AUTO_SAVE_VIEWONCE=true` and every view-once photo, video or voice note you receive is sent straight to your own DM (never to the group it came from), with who sent it. Your own messages are skipped. It only works for view-once media that arrives while the bot is running.
+
+The bot identifies as an Android Chrome device when it links, because WhatsApp withholds view-once media from linked devices that look like desktops.
 
 The bot now also answers WhatsApp's delivery retries (this was a common cause of "Waiting for this message"). `.vv` and auto-save now re-send the file WhatsApp already holds instead of re-uploading it, and fall back to a re-upload if that fails. `.vv` now looks up the original message the bot saved (WhatsApp strips the file key from a quoted view-once) and view-once media is kept for 24 hours, so it works even in busy chats. If saving fails the bot tells you why. If "Waiting for this message" still appears, open the bot's own chat on your phone once, then run `.vv me` again; if it persists, delete `session/` and relink.
 
