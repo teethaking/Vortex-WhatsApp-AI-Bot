@@ -12,6 +12,7 @@ const {
   makeCacheableSignalKeyStore,
   generateMessageIDV2,
   proto,
+  Browsers,
 } = require('@whiskeysockets/baileys');
 const { installSoundStickerSupport } = require('./lib/soundsticker');
 // Sound stickers (.s+a) need Baileys' protobuf patched so it can send (and read)
@@ -125,12 +126,13 @@ async function start() {
   const sock = makeWASocket({
     version,
     logger,
-    // Identify as an Android Chrome device, not a desktop browser: WhatsApp withholds
-    // view-once media from linked devices that look like desktops. The installed
-    // Baileys 6.7.24 has no Browsers.android helper (it landed upstream in v7), so this
-    // literal triple is used instead — it is exactly what Browsers.android('Chrome')
-    // returns there: ['Chrome', 'Android', '']. Socket config only, never a pairing site.
-    browser: ['Chrome', 'Android', ''],
+    // Desktop browser identity, like Levanter / Cypher X / Space MD and the
+    // BotStickers bot (which linked fine twice). Pairing codes are a WhatsApp Web
+    // (companion-device) flow: identifying as an Android phone makes WhatsApp treat
+    // the client as a primary device, and the link then fails at entry even with a
+    // fresh code. The Android identity was for view-once delivery; revisit that
+    // tradeoff after the bot is linked.
+    browser: Browsers.ubuntu('Chrome'),
     auth: {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, logger),
