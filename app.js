@@ -129,7 +129,21 @@ let latestPairing = { code: null, at: 0 }; // live pairing code + when it was pr
 let latestQR = { data: null, at: 0 }; // live QR string + when it arrived
 let linked = false; // set once the bot connects to WhatsApp
 
+// One-time session wipe (WIPE_SESSION=true): delete the saved WhatsApp login
+// from disk AND the database, so a broken session can't keep being restored on
+// every restart. Set the variable, redeploy, link fresh via QR, then unset the
+// variable. Runs once per process, so a reconnect never wipes a fresh link.
+let sessionWiped = false;
+async function wipeSessionOnce() {
+  if (sessionWiped || process.env.WIPE_SESSION !== 'true') return;
+  sessionWiped = true;
+  console.log('WIPE_SESSION is set - deleting the saved WhatsApp login (disk + database) so the bot links fresh.');
+  try { fs.rmSync('session', { recursive: true, force: true }); } catch {}
+  try { await remote.wipeSession(); } catch (e) { console.error('wipeSession failed:', e.message); }
+}
+
 async function start() {
+  await wipeSessionOnce();
   if (current) {
     // drop the old socket completely so listeners never double up
     try {
