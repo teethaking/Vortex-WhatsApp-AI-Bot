@@ -1,8 +1,6 @@
 FROM node:20-slim
 
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
- && rm -rf /var/lib/apt/lists/*
+RUN apt-get update  && apt-get install -y --no-install-recommends ffmpeg ca-certificates  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 ENV NODE_ENV=production
@@ -14,9 +12,9 @@ COPY vendor ./vendor
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY . .
 
-# Keep these on a persistent volume or you will have to re-link after every deploy:
-#   /app/session  (WhatsApp login)   /app/data  (sudo list, sticker commands, timers, menu image)
-VOLUME ["/app/session", "/app/data"]
+# Persistence: mount these at runtime (Docker: -v $PWD/session:/app/session -v $PWD/data:/app/data)
+# or set DATABASE_URL (Railway/Postgres) so the login and settings survive redeploys.
+# NOTE: no VOLUME instruction here — Railway rejects it and the deploy fails.
 
 EXPOSE 3000
 CMD ["node", "index.js"]
