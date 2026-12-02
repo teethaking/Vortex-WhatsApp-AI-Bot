@@ -215,9 +215,20 @@ async function start() {
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.loggedOut) {
-        console.log('Logged out (or the link was removed on the phone). Delete the ./session folder and start again.');
         fs.rmSync('session', { recursive: true, force: true });
-        remote.wipeSession().catch(() => {}).finally(() => process.exit(0));
+        remote.wipeSession().catch(() => {});
+        // While still waiting for the first pairing, a logout just means the
+        // pending code died (WhatsApp drops idle pairing sockets after ~2 min).
+        // Wipe and start over for a fresh code instead of exiting: Railway
+        // does not restart a clean exit, so exiting would strand the bot dead
+        // with no live code to enter.
+        if (!sock.authState.creds.registered) {
+          console.log('Logged out while waiting for pairing — restarting for a fresh pairing code.');
+          setTimeout(boot, 2000);
+        } else {
+          console.log('Logged out (or the link was removed on the phone). Delete the ./session folder and start again.');
+          process.exit(1);
+        }
         return;
       }
       if (code === DisconnectReason.connectionReplaced) {
