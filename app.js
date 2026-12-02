@@ -97,6 +97,25 @@ function healthServer() {
         res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="10"><title>${config.botName} pairing</title><style>body{font-family:sans-serif;text-align:center;padding:40px 16px;background:#111;color:#eee}h1{font-size:22px}.code{font-size:48px;letter-spacing:6px;font-weight:700;margin:24px 0;font-family:monospace}.age{color:#aaa}</style></head><body>${body}</body></html>`);
         return;
       }
+      // QR page: scanning takes 2 seconds, so it beats the pairing code's
+      // ~2-minute death window. The image is rendered by a public QR API from
+      // the one-time QR string (no credentials in it); swap in the `qrcode`
+      // npm package later if the external call is ever unwanted.
+      if (req.url === '/qr') {
+        const qAge = latestQR.data ? Math.round((Date.now() - latestQR.at) / 1000) : null;
+        let qBody;
+        if (linked) {
+          qBody = `<h1>${config.botName} is linked to WhatsApp</h1><p>You can close this page.</p>`;
+        } else if (latestQR.data && qAge < 180) {
+          const img = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&margin=10&data=${encodeURIComponent(latestQR.data)}`;
+          qBody = `<h1>Scan to link ${config.botName}</h1><img src="${img}" alt="WhatsApp QR code" style="width:min(400px,90vw);height:auto;background:#fff;padding:8px"><p class="age">Shown ${qAge}s ago &mdash; codes refresh every ~2 minutes.</p><p>WhatsApp &rarr; Linked devices &rarr; Link a device &rarr; point your phone at this code.<br>If it fails, reload this page for a fresh code.</p>`;
+        } else {
+          qBody = `<h1>Waiting for a QR code&hellip;</h1><p>This page refreshes itself.</p>`;
+        }
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="10"><title>${config.botName} QR</title><style>body{font-family:sans-serif;text-align:center;padding:40px 16px;background:#111;color:#eee}h1{font-size:22px}.age{color:#aaa}</style></head><body>${qBody}</body></html>`);
+        return;
+      }
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.end(`${config.botName} is running\n`);
     })
@@ -107,6 +126,7 @@ function healthServer() {
 let current = null; // the live socket
 let reconnectDelay = 2000;
 let latestPairing = { code: null, at: 0 }; // live pairing code + when it was printed
+let latestQR = { data: null, at: 0 }; // live QR string + when it arrived
 let linked = false; // set once the bot connects to WhatsApp
 
 async function start() {
@@ -219,6 +239,7 @@ async function start() {
   }
 
   sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
+    if (qr) latestQR = { data: qr, at: Date.now() };
     if (qr && !config.usePairingCode) qrcode.generate(qr, { small: true });
 
     if (connection === 'open') {
