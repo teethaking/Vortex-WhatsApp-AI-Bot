@@ -32,8 +32,6 @@ const SMALL = Object.fromEntries(
 );
 const sc = (s) => String(s).toLowerCase().replace(/[a-z]/g, (c) => SMALL[c]);
 
-// WhatsApp folds long messages behind "Read more" after an invisible run like this one.
-const READ_MORE = '\u200e'.repeat(4001);
 const END = '╰━━━━━━━━━━━━━━━⊷';
 
 function greeting(tz) {
@@ -155,7 +153,9 @@ module.exports = {
           );
           return ctx.sock.sendMessage(ctx.jid, { text: list });
         }
-        await ctx.reply(`${head}\n${READ_MORE}\n${list}`);
+        // Plain text: the 4001-char invisible run that used to fold the menu
+        // behind "Read more" made the phone choke on it ("Waiting for this message").
+        await ctx.reply(`${head}\n${list}`);
       },
     },
     {
