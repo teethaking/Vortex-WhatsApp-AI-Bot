@@ -128,6 +128,28 @@ let reconnectDelay = 2000;
 let latestPairing = { code: null, at: 0 }; // live pairing code + when it was printed
 let latestQR = { data: null, at: 0 }; // live QR string + when it arrived
 let linked = false; // set once the bot connects to WhatsApp
+let connectedAt = 0; // when the current link opened (for the watchdog)
+
+// Keep the link fresh: a WhatsApp socket can go "zombie" — still showing as
+// connected while WhatsApp stops delivering messages to it (happened 2026-12-03:
+// Riri answered at 13:11, then nothing from 14:55 even though the bot was up
+// and linked; a restart fixed it). Reconnect on a schedule so a stale socket
+// never lasts long. The session lives on disk, so reconnecting needs no scan.
+// RECONNECT_HOURS env var overrides the default (6h). Only runs while linked.
+const RECONNECT_HOURS = Number(process.env.RECONNECT_HOURS || 6);
+let watchdogStarted = false;
+function startWatchdog() {
+  if (watchdogStarted) return;
+  watchdogStarted = true;
+  setInterval(() => {
+    if (!linked || !connectedAt) return;
+    const upHours = (Date.now() - connectedAt) / 3_600_000;
+    if (upHours >= RECONNECT_HOURS) {
+      console.log(`Link has been up ${upHours.toFixed(1)}h, reconnecting to keep it fresh...`);
+      boot();
+    }
+  }, 30 * 60_000).unref();
+}
 
 // One-time session wipe (WIPE_SESSION=true): delete the saved WhatsApp login
 // from disk AND the database, so a broken session can't keep being restored on
@@ -276,6 +298,8 @@ async function start() {
 
     if (connection === 'open') {
       linked = true;
+      connectedAt = Date.now();
+      startWatchdog();
       console.log(`${config.botName} connected to WhatsApp.`);
       scheduler.setSocket(sock); // re-arms saved close/open/temp-kick timers
       updates.start(sock); // DMs the owner when new commits land on GitHub
