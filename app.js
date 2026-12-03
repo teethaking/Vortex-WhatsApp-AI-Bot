@@ -160,13 +160,14 @@ async function start() {
   const sock = makeWASocket({
     version,
     logger,
-    // Desktop browser identity, like Levanter / Cypher X / Space MD and the
-    // BotStickers bot (which linked fine twice). Pairing codes are a WhatsApp Web
-    // (companion-device) flow: identifying as an Android phone makes WhatsApp treat
-    // the client as a primary device, and the link then fails at entry even with a
-    // fresh code. The Android identity was for view-once delivery; revisit that
-    // tradeoff after the bot is linked.
-    browser: Browsers.ubuntu('Chrome'),
+    // Android browser identity (GoodnessTech tip): WhatsApp withholds view-once
+    // messages from desktop-identity linked devices, so .save/.vv on view-once
+    // never receives the file. Identifying as an Android phone makes WhatsApp
+    // deliver view-once to the linked device. Baileys 6.7.24 does NOT export
+    // Browsers.android, so this is the literal triple. NOTE: pairing codes fail
+    // with this identity (WhatsApp treats it as a primary device and rejects the
+    // code) — link with the QR page instead, which is a different flow.
+    browser: ['Chrome', 'Android', ''],
     auth: {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, logger),
