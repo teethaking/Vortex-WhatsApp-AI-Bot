@@ -168,6 +168,17 @@ async function respond(ctx, prompt) {
     if (q) userText += `\n[replying to a message that says: "${q.slice(0, 500)}"]`;
   }
 
+  // Group control: the owner, or a sudo user who is an admin of this group.
+  let canGroupControl = !!ctx.isOwner;
+  if (!canGroupControl && ctx.isSudo && ctx.isGroup) {
+    try {
+      const meta = await ctx.sock.groupMetadata(ctx.jid);
+      canGroupControl = isAdmin(meta, ctx.sender);
+    } catch {
+      canGroupControl = false;
+    }
+  }
+
   if (canGroupControl && ctx.isGroup) {
     const info = ctx.content.extendedTextMessage?.contextInfo || {};
     const bots = botNumsOf(ctx.sock);
@@ -182,17 +193,6 @@ async function respond(ctx, prompt) {
 
   const privileged = isPrivileged(ctx);
   const queued = [];
-
-  // Group control: the owner, or a sudo user who is an admin of this group.
-  let canGroupControl = !!ctx.isOwner;
-  if (!canGroupControl && ctx.isSudo && ctx.isGroup) {
-    try {
-      const meta = await ctx.sock.groupMetadata(ctx.jid);
-      canGroupControl = isAdmin(meta, ctx.sender);
-    } catch {
-      canGroupControl = false;
-    }
-  }
 
   const runTool = async (tool, input) => {
     if (ai.OWNER_TOOL_NAMES.has(tool)) {
