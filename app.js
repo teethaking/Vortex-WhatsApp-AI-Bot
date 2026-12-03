@@ -138,7 +138,20 @@ async function wipeSessionOnce() {
   if (sessionWiped || process.env.WIPE_SESSION !== 'true') return;
   sessionWiped = true;
   console.log('WIPE_SESSION is set - deleting the saved WhatsApp login (disk + database) so the bot links fresh.');
-  try { fs.rmSync('session', { recursive: true, force: true }); } catch {}
+  // Delete the FILES inside session/ (not the folder itself): on Railway the
+  // session lives on a volume mounted at /app/session, and removing the mount
+  // point directory itself can fail silently, leaving the old login in place.
+  try {
+    const dir = path.resolve('session');
+    let removed = 0;
+    for (const f of fs.readdirSync(dir)) {
+      fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+      removed++;
+    }
+    console.log(`WIPE_SESSION: removed ${removed} file(s) from ${dir}.`);
+  } catch (e) {
+    console.error('WIPE_SESSION: could not clear session folder:', e.message);
+  }
   try { await remote.wipeSession(); } catch (e) { console.error('wipeSession failed:', e.message); }
 }
 
