@@ -208,6 +208,9 @@ async function runOwnerTool(ctx, typedText, tool, input) {
 }
 
 async function respond(ctx, prompt) {
+  // AI audience mode: "private" means only the owner and sudo users get an answer.
+  const aiMode = store.db.aiMode?.[ctx.jid] || 'group';
+  if (aiMode === 'private' && !ctx.isOwner && !ctx.isSudo) return;
   const name = ctx.msg.pushName || num(ctx.sender);
   let userText = `${name}: ${prompt}`;
   if (ctx.quoted && !sent.has(ctx.quoted.stanzaId)) {
@@ -358,7 +361,7 @@ module.exports = {
     {
       name: 'ai',
       cat: 'AI',
-      desc: 'Turn the AI assistant on or off in this chat: .ai on / .ai off / .ai clear',
+      desc: 'AI in this chat: .ai private (only owner + sudo) / .ai group (anyone) / .ai on / .ai off / .ai clear',
       async run(ctx) {
         if (!(ctx.isOwner || ctx.isSudo)) return ctx.reply('Only the owner or sudo users can switch the AI.');
         const sub = (ctx.args[0] || '').toLowerCase();
@@ -368,8 +371,9 @@ module.exports = {
           store.db.aiChats[ctx.jid] = true;
           store.saveNow();
           const warn = config.aiKey ? '' : '\nNote: AI_API_KEY is not set in .env yet, so I cannot answer.';
+          const mode = store.db.aiMode?.[ctx.jid] || 'group';
           return ctx.reply(
-            `${config.aiName} is on in this chat. ` +
+            `${config.aiName} is on in this chat (${mode}). ` +
               (ctx.isGroup
                 ? `Say "${config.aiName.toLowerCase()} ..." , tag me, or reply to one of my messages.`
                 : `I will answer every message here.`) +
@@ -377,8 +381,23 @@ module.exports = {
               warn
           );
         }
+        if (sub === 'private') {
+          store.db.aiChats[ctx.jid] = true;
+          (store.db.aiMode ||= {})[ctx.jid] = 'private';
+          store.saveNow();
+          return ctx.reply(
+            `${config.aiName} is on in this chat (private). I will only answer ${config.ownerName} and sudo users here.`
+          );
+        }
+        if (sub === 'group') {
+          store.db.aiChats[ctx.jid] = true;
+          (store.db.aiMode ||= {})[ctx.jid] = 'group';
+          store.saveNow();
+          return ctx.reply(`${config.aiName} is on in this chat (group). I will answer anyone here.`);
+        }
         if (sub === 'off') {
           delete store.db.aiChats[ctx.jid];
+          if (store.db.aiMode) delete store.db.aiMode[ctx.jid];
           store.saveNow();
           return ctx.reply(`${config.aiName} is off in this chat.`);
         }
@@ -387,9 +406,10 @@ module.exports = {
           return ctx.reply('Conversation memory cleared for this chat.');
         }
         const on = !!store.db.aiChats[ctx.jid];
+        const mode = store.db.aiMode?.[ctx.jid] || 'group';
         await ctx.reply(
-          `${config.aiName} is ${on ? 'ON' : 'OFF'} in this chat.\nProvider: ${config.aiProvider} (${config.aiModel})` +
-            `${config.aiKey ? '' : '\nAI_API_KEY is not set.'}\nUsage: ${p}ai on | ${p}ai off | ${p}ai clear`
+          `${config.aiName} is ${on ? `ON (${mode})` : 'OFF'} in this chat.\nProvider: ${config.aiProvider} (${config.aiModel})` +
+            `${config.aiKey ? '' : '\nAI_API_KEY is not set.'}\nUsage: ${p}ai private | ${p}ai group | ${p}ai on | ${p}ai off | ${p}ai clear`
         );
       },
     },
