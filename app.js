@@ -128,6 +128,7 @@ let reconnectDelay = 2000;
 let latestPairing = { code: null, at: 0 }; // live pairing code + when it was printed
 let latestQR = { data: null, at: 0 }; // live QR string + when it arrived
 let linked = false; // set once the bot connects to WhatsApp
+let currentBrowserIsDesktop = false; // true when this socket booted with a desktop identity (for pairing)
 let connectedAt = 0; // when the current link opened (for the watchdog)
 
 // Keep the link fresh: a WhatsApp socket can go "zombie" — still showing as
@@ -195,18 +196,18 @@ async function start() {
   const sock = makeWASocket({
     version,
     logger,
-    // Android browser identity (GoodnessTech tip): WhatsApp withholds view-once
-    // messages from desktop-identity linked devices, so .save/.vv on view-once
-    // never receives the file. Identifying as an Android phone makes WhatsApp
-    // deliver view-once to the linked device. Baileys 7 exports Browsers.android;
-    // this literal triple is the same thing. NOTE: pairing codes fail with this
-    // identity (WhatsApp treats it as a primary device and rejects the code) —
-    // link with the QR page instead, which is a different flow. (We linked via
-    // pairing on a temporary Ubuntu identity on 2026-12-03 because 702 is on
-    // WhatsApp Business, which refuses QR; switching back to Android now that
-    // the session exists, to restore view-once. If the session breaks on the
-    // switch, revert to Browsers.ubuntu('Chrome') + USE_PAIRING_CODE and re-pair.)
-    browser: ['Chrome', 'Android', ''],
+    // Browser identity, picked automatically:
+    // - Android ['Chrome','Android',''] is the default: WhatsApp delivers
+    //   view-once files to Android-identity devices, so .save/.vv works.
+    // - BUT pairing codes fail with the Android identity (WhatsApp treats it
+    //   as a primary device and rejects the code). So when the bot is unlinked
+    //   AND pairing mode is on (USE_PAIRING_CODE=true), boot with a desktop
+    //   identity (Browsers.ubuntu) to get the code in. Once linked, the bot
+    //   auto-restarts with the Android identity (see the 'open' handler below),
+    //   so view-once works and nobody has to flip it by hand.
+    browser: (currentBrowserIsDesktop = config.usePairingCode && !state.creds.registered)
+      ? Browsers.ubuntu('Chrome')
+      : ['Chrome', 'Android', ''],
     auth: {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, logger),
@@ -301,6 +302,17 @@ async function start() {
       connectedAt = Date.now();
       startWatchdog();
       console.log(`${config.botName} connected to WhatsApp.`);
+      // Auto-switch to the Android identity after a fresh pairing link: this
+      // socket booted with a desktop identity to get the pairing code in, and
+      // now that we're linked, restart once with Android so WhatsApp delivers
+      // view-once files (.save/.vv). The session survives the switch (the
+      // identity is not part of the stored login) — proven 2026-12-03. The
+      // flag is cleared first so the new socket can't loop back here.
+      if (currentBrowserIsDesktop && sock.authState.creds.registered) {
+        currentBrowserIsDesktop = false;
+        console.log('Linked via pairing — restarting with the Android identity so view-once works...');
+        setTimeout(boot, 3000);
+      }
       scheduler.setSocket(sock); // re-arms saved close/open/temp-kick timers
       updates.start(sock); // DMs the owner when new commits land on GitHub
       if (config.startupMessage && !announced) {
