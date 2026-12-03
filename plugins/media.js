@@ -37,6 +37,18 @@ const effect = (name, desc, filter) => ({
   },
 });
 
+/** Voice-note effect: reply to a VN/audio, get the tweaked version back as a voice note. */
+const voiceEffect = (name, desc, filter) => ({
+  name,
+  desc,
+  async run(ctx) {
+    const m = needAudio(ctx);
+    if (!m) return;
+    const out = await ffmpeg(m, 'ogg', ['-vn', '-af', filter, '-c:a', 'libopus', '-b:a', '48k', '-ar', '48000', '-ac', '1']);
+    await ctx.sock.sendMessage(ctx.jid, { audio: out, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: ctx.msg });
+  },
+});
+
 module.exports = {
   commands: [
     {
@@ -67,6 +79,12 @@ module.exports = {
     effect('nightcore', 'Nightcore (faster and higher)', 'asetrate=44100*1.25,aresample=44100'),
     effect('reverse', 'Play an audio backwards', 'areverse'),
     effect('echo', 'Add an echo to an audio', 'aecho=0.8:0.88:60:0.4'),
+    // Voice-note tweaks: reply to a VN and the tweaked version comes back as a voice note.
+    voiceEffect('chipmunk', 'Chipmunk voice: high-pitched and squeaky', 'asetrate=44100*1.8,aresample=44100'),
+    voiceEffect('deep', 'Deep voice: low-pitched and slow', 'asetrate=44100*0.6,aresample=44100'),
+    voiceEffect('robot', 'Robot voice', 'vibrato=f=12:d=0.7,flanger=delay=5:depth=2'),
+    voiceEffect('demon', 'Demonic voice: deep with an echo', 'asetrate=44100*0.5,aresample=44100,aecho=0.8:0.88:60:0.5'),
+    voiceEffect('drunk', 'Drunk voice: wobbly and slurred', 'vibrato=f=5:d=0.8,atempo=0.85'),
     {
       name: 'tovideo',
       aliases: ['mp4', 'togif'],
