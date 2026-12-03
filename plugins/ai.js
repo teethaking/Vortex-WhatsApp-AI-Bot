@@ -5,7 +5,7 @@ const ai = require('../lib/ai');
 const groupops = require('../lib/groupops');
 const config = require('../config');
 const { getText } = require('../lib/utils');
-const { num, getTargets } = require('../lib/group');
+const { num, getTargets, guard } = require('../lib/group');
 const { parseDuration, formatDuration } = require('../lib/time');
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -259,11 +259,14 @@ function resolveRequests(ctx, rest) {
 
 module.exports = {
   async onMessage(ctx) {
-    if (!store.db.aiChats[ctx.jid]) return;
+    const aichat = !!store.db.aiChatAll[ctx.jid];
+    if (!store.db.aiChats[ctx.jid] && !aichat) return;
     const text = getText(ctx.msg.message).trim();
     if (!text || text.startsWith(ctx.config.prefix)) return;
 
-    const prompt = addressedPrompt(ctx, text);
+    // Auto-AI chat: in a group with .aichat on, every message is a prompt —
+    // no need to say my name, tag me, or reply to me first.
+    const prompt = aichat && ctx.isGroup ? text : addressedPrompt(ctx, text);
     if (!prompt) return;
 
     const key = `${ctx.jid}|${ctx.sender}`;
@@ -315,6 +318,37 @@ module.exports = {
         await ctx.reply(
           `${config.aiName} is ${on ? 'ON' : 'OFF'} in this chat.\nProvider: ${config.aiProvider} (${config.aiModel})` +
             `${config.aiKey ? '' : '\nAI_API_KEY is not set.'}\nUsage: ${p}ai on | ${p}ai off | ${p}ai clear`
+        );
+      },
+    },
+    {
+      name: 'aichat',
+      cat: 'AI',
+      desc: 'Auto-AI chat in this group: .aichat on / .aichat off — I reply to every message, no need to say my name (group admins only, off by default)',
+      async run(ctx) {
+        if (ctx.isGroup) {
+          const meta = await guard(ctx, { needBotAdmin: false });
+          if (!meta) return;
+        } else if (!(ctx.isOwner || ctx.isSudo)) {
+          return ctx.reply('Only the owner or sudo users can switch this.');
+        }
+        const sub = (ctx.args[0] || '').toLowerCase();
+        if (sub === 'on') {
+          store.db.aiChatAll[ctx.jid] = true;
+          store.saveNow();
+          const warn = config.aiKey ? '' : '\nNote: AI_API_KEY is not set in .env yet, so I cannot answer.';
+          return ctx.reply(
+            `${config.aiName} will now reply to every message in this chat. Turn it off with ${ctx.config.prefix}aichat off.` + warn
+          );
+        }
+        if (sub === 'off') {
+          delete store.db.aiChatAll[ctx.jid];
+          store.saveNow();
+          return ctx.reply(`${config.aiName} auto-chat is off in this chat.`);
+        }
+        const on = !!store.db.aiChatAll[ctx.jid];
+        await ctx.reply(
+          `${config.aiName} auto-chat is ${on ? 'ON' : 'OFF'} in this chat.\nUsage: ${ctx.config.prefix}aichat on | ${ctx.config.prefix}aichat off`
         );
       },
     },
