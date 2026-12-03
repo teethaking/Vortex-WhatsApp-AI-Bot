@@ -58,6 +58,34 @@ module.exports = {
     },
 
     {
+      name: 'kickall',
+      aliases: ['removeall'],
+      cat: 'Group',
+      desc: 'Remove everyone except admins and the bot (40 at a time): .kickall',
+      async run(ctx) {
+        const meta = await guard(ctx);
+        if (!meta) return;
+        const removable = meta.participants.filter((p) => !protectedReason(ctx, meta, p));
+        if (!removable.length) return ctx.reply('There is no one to remove.');
+        const batch = removable.slice(0, 40);
+        await ctx.reply(`Removing ${batch.length} member(s)...`);
+        let removed = 0;
+        for (const p of batch) {
+          try {
+            await ctx.sock.groupParticipantsUpdate(ctx.jid, [p.id], 'remove');
+            removed++;
+          } catch (e) {
+            console.error('kickall failed:', e.message);
+          }
+          await sleep(1500);
+        }
+        await ctx.reply(
+          `Removed ${removed}/${batch.length}.${removable.length > 40 ? ' Run it again for the rest.' : ''}`
+        );
+      },
+    },
+
+    {
       name: 'tempkick',
       aliases: ['tkick'],
       cat: 'Group',
