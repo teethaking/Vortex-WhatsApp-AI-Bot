@@ -6,6 +6,7 @@ const msgcache = require('../lib/msgcache');
 const vocache = require('../lib/vocache');
 
 const { findMedia, isViewOnce } = utils;
+const { num } = require('../lib/group');
 
 const EXPIRED_HINT = 'WhatsApp may have already deleted the file, view-once media expires quickly';
 
@@ -59,6 +60,15 @@ async function deliver(sock, jid, media, label, opts = {}) {
   }
 }
 
+/** Latest cached status from this participant (phone or LID form), or null. */
+function latestStatusFrom(participant) {
+  const n = num(participant);
+  for (const s of msgcache.listStatuses()) {
+    if (num(s.msg.key.participant) === n) return s;
+  }
+  return null;
+}
+
 /** The best copy of a replied-to message: the cached original (has the media key) beats WhatsApp's stripped quote. */
 function resolveQuoted(ctx) {
   const q = ctx.quoted;
@@ -95,18 +105,29 @@ module.exports = {
     {
       name: 'save',
       aliases: ['keep', 'dmsave'],
-      desc: 'Reply to anything (text, photo, video, voice note, sticker, file, view-once) to send a copy to your own DM. Bind it to a sticker with .setcmd save',
+      desc: 'Reply to anything (text, photo, video, voice note, sticker, file, view-once, status) to send a copy to your own DM. Bind it to a sticker with .setcmd save',
       async run(ctx) {
         const q = ctx.quoted;
         if (!q) return ctx.reply('Reply to a message with .save');
         const sock = ctx.sock;
         const me = sock.user.id.replace(/:d+/, '');
-        const media = resolveQuoted(ctx);
+        let media = resolveQuoted(ctx);
+        // Replying to a status: the quoted status may not resolve by stanza id,
+        // so fall back to the latest cached status from the person who posted it.
+        let statusLabel = null;
+        if (!media && q.participant) {
+          const hit = latestStatusFrom(q.participant);
+          const m = hit && findMedia(hit.msg.message);
+          if (m) {
+            media = { ...m, id: hit.msg.key.id };
+            statusLabel = `Status ${m.type} from +${num(hit.msg.key.participant)}`;
+          }
+        }
         const from = (q.participant || ctx.jid).split('@')[0].split(':')[0];
         const where = ctx.isGroup ? 'a group' : 'a chat';
         try {
           if (media) {
-            await deliver(sock, me, media, `${isViewOnce(q.message) ? 'View-once' : 'Saved'} ${media.type} from +${from} (${where})`);
+            await deliver(sock, me, media, statusLabel || `${isViewOnce(q.message) ? 'View-once' : 'Saved'} ${media.type} from +${from} (${where})`);
           } else {
             const text = utils.getText(q.message);
             if (text) await sock.sendMessage(me, { text: `Saved from +${from} (${where}):
