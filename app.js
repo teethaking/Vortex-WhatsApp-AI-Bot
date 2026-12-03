@@ -173,14 +173,17 @@ async function start() {
   const sock = makeWASocket({
     version,
     logger,
-    // Android browser identity (GoodnessTech tip): WhatsApp withholds view-once
-    // messages from desktop-identity linked devices, so .save/.vv on view-once
-    // never receives the file. Identifying as an Android phone makes WhatsApp
-    // deliver view-once to the linked device. Baileys 7 exports Browsers.android;
-    // this literal triple is the same thing. NOTE: pairing codes fail with this
-    // identity (WhatsApp treats it as a primary device and rejects the code) —
-    // link with the QR page instead, which is a different flow.
-    browser: ['Chrome', 'Android', ''],
+    // TEMPORARY for WhatsApp Business linking (2026-12-03): the 702 number lives
+    // on WhatsApp Business, and Business refuses the QR flow ("You can only link
+    // to another WhatsApp Business app"). The pairing-code flow is the only way
+    // in, but pairing codes fail with the Android identity (WhatsApp treats it
+    // as a primary device and rejects the code). So link with a desktop
+    // identity (Browsers.ubuntu) + USE_PAIRING_CODE=true. Downside: WhatsApp
+    // withholds view-once from desktop-identity devices, so .save/.vv won't
+    // receive view-once files while on this identity. After linking, try
+    // switching back to the Android triple ['Chrome','Android',''] and see if
+    // the session survives; if it breaks, revert to this identity and re-pair.
+    browser: Browsers.ubuntu('Chrome'),
     auth: {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, logger),
