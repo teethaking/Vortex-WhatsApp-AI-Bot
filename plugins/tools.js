@@ -202,7 +202,7 @@ module.exports = {
         if (ctx.isGroup) return ctx.reply('Use this in your own private chat with the bot.');
         const file = 'session/creds.json';
         if (!fs.existsSync(file)) return ctx.reply('No saved session found.');
-        const id = 'VOLTRON:~' + Buffer.from(fs.readFileSync(file)).toString('base64');
+        const id = 'VORTEX:~' + Buffer.from(fs.readFileSync(file)).toString('base64');
         await ctx.sock.sendMessage(ctx.jid, { text: `🔐 *SESSION_ID* (this is your WhatsApp login, never share it). Put it in your host's SESSION_ID variable, then delete this message.\n\n${id}` });
       },
     },

@@ -1,6 +1,6 @@
 {
-  "name": "Voltron WhatsApp Bot",
-  "description": "Voltron: WhatsApp AI bot with an AI assistant, group tools, stickers, downloader, view-once saver and games.",
+  "name": "Vortex WhatsApp Bot",
+  "description": "Vortex: WhatsApp AI bot with an AI assistant, group tools, stickers, downloader, view-once saver and games.",
   "keywords": [
     "whatsapp",
     "bot",
@@ -9,7 +9,7 @@
     "chatbot",
     "stickers"
   ],
-  "repository": "https://github.com/teethaking/Voltron-WhatsApp-AI-Bot",
+  "repository": "https://github.com/teethaking/Vortex-WhatsApp-AI-Bot",
   "stack": "container",
   "env": {
     "DATABASE_URL": {
@@ -17,7 +17,7 @@
       "required": false
     },
     "SESSION_ID": {
-      "description": "Login from .exportsession (starts with VOLTRON:~). Leave empty and set USE_PAIRING_CODE=true to link with a pairing code from the logs.",
+      "description": "Login from .exportsession (starts with VORTEX:~). Leave empty and set USE_PAIRING_CODE=true to link with a pairing code from the logs.",
       "required": false
     },
     "OWNER_NUMBER": {
@@ -31,7 +31,7 @@
     },
     "BOT_NAME": {
       "description": "Bot name.",
-      "value": "Voltron",
+      "value": "Vortex",
       "required": false
     },
     "PREFIX": {

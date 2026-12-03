@@ -64,7 +64,7 @@ function restoreSession() {
   const file = path.join('session', 'creds.json');
   if (!id || fs.existsSync(file)) return;
   try {
-    // accepts "VOLTRON:~<base64>", the old "volt:<base64>", or bare base64
+    // accepts "VORTEX:~<base64>" (also the old "VOLTRON:~" and "volt:<base64>"), or bare base64
     const json = Buffer.from(id.replace(/^[\w-]+:~?/, ''), 'base64').toString('utf8');
     JSON.parse(json);
     fs.mkdirSync('session', { recursive: true });
@@ -163,10 +163,10 @@ async function start() {
     // Android browser identity (GoodnessTech tip): WhatsApp withholds view-once
     // messages from desktop-identity linked devices, so .save/.vv on view-once
     // never receives the file. Identifying as an Android phone makes WhatsApp
-    // deliver view-once to the linked device. Baileys 6.7.24 does NOT export
-    // Browsers.android, so this is the literal triple. NOTE: pairing codes fail
-    // with this identity (WhatsApp treats it as a primary device and rejects the
-    // code) — link with the QR page instead, which is a different flow.
+    // deliver view-once to the linked device. Baileys 7 exports Browsers.android;
+    // this literal triple is the same thing. NOTE: pairing codes fail with this
+    // identity (WhatsApp treats it as a primary device and rejects the code) —
+    // link with the QR page instead, which is a different flow.
     browser: ['Chrome', 'Android', ''],
     auth: {
       creds: state.creds,

@@ -107,7 +107,7 @@ module.exports = {
       async run(ctx) {
         const p = ctx.config.prefix;
         const lines = [
-          '🎮 *VOLTRON ARCADE*',
+          '🎮 *VORTEX ARCADE*',
           '',
           ...Object.values(MODS).map((m) => `*${p}${m.id}*  ${m.title}\n   ${m.desc}\n   _${m.how}_`),
           '',

@@ -1,7 +1,7 @@
 {
-  "name": "voltron",
+  "name": "vortex",
   "version": "3.0.0",
-  "description": "Voltron: WhatsApp AI bot with an AI assistant, group management, stickers, downloader, view-once saver and games",
+  "description": "Vortex: WhatsApp AI bot with an AI assistant, group management, stickers, downloader, view-once saver and games",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",

@@ -2,7 +2,7 @@ require('dotenv').config();
 
 const digits = (s) => (s || '').replace(/\D/g, '');
 
-const botName = process.env.BOT_NAME || 'Voltron';
+const botName = process.env.BOT_NAME || 'Vortex';
 const ownerName = process.env.OWNER_NAME || 'Tobe';
 
 const aiProvider = (process.env.AI_PROVIDER || 'anthropic').toLowerCase() === 'openai' ? 'openai' : 'anthropic';
@@ -26,7 +26,7 @@ module.exports = {
   startupMessage: process.env.STARTUP_MESSAGE !== 'false',
   // DM the owner when a new commit is pushed to the bot's GitHub repo
   updateNotify: process.env.UPDATE_NOTIFY !== 'false',
-  updateRepo: process.env.UPDATE_REPO || 'teethaking/Voltron-WhatsApp-AI-Bot',
+  updateRepo: process.env.UPDATE_REPO || 'teethaking/Vortex-WhatsApp-AI-Bot',
   updateBranch: process.env.UPDATE_BRANCH || 'main',
 
   // AI assistant

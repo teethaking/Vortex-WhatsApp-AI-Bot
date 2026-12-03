@@ -1,5 +1,10 @@
 const fs = require('fs');
+const path = require('path');
 const store = require('../lib/store');
+
+// Bundled Vortex logo (ships with the repo, survives redeploys). The owner can
+// override it with .setmenu, which saves a custom image to data/menu.jpg.
+const BUNDLED_LOGO = path.join(__dirname, '..', 'assets', 'vortex-logo.jpg');
 
 const started = Date.now();
 
@@ -145,10 +150,14 @@ module.exports = {
         const list = `${mainList(ctx, sections)}\n\n${footer(ctx)}`;
 
         // Image captions are limited (~1000 chars), so with a menu image: image + header, then the list.
-        if (store.db.menuImage && fs.existsSync(store.menuPath)) {
+        // Prefer the owner's custom image (.setmenu), else the bundled Vortex logo.
+        const menuImageFile = (store.db.menuImage && fs.existsSync(store.menuPath))
+          ? store.menuPath
+          : (fs.existsSync(BUNDLED_LOGO) ? BUNDLED_LOGO : null);
+        if (menuImageFile) {
           await ctx.sock.sendMessage(
             ctx.jid,
-            { image: fs.readFileSync(store.menuPath), caption: head },
+            { image: fs.readFileSync(menuImageFile), caption: head },
             { quoted: ctx.msg }
           );
           return ctx.sock.sendMessage(ctx.jid, { text: list });

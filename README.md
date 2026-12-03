@@ -1,12 +1,13 @@
-<h1 align="center">⚡ Voltron</h1>
+<p align="center"><img src="assets/vortex-logo.jpg" width="140" alt="Vortex logo"></p>
+<h1 align="center">⚡ Vortex</h1>
 <p align="center"><b>WhatsApp AI bot</b> · AI assistant · group guard · stickers · downloader · games</p>
 <p align="center">
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white">
-  <img alt="Baileys" src="https://img.shields.io/badge/baileys-6.x-25D366?logo=whatsapp&logoColor=white">
-  <img alt="CI" src="https://github.com/teethaking/Voltron-WhatsApp-AI-Bot/actions/workflows/ci.yml/badge.svg">
+  <img alt="Baileys" src="https://img.shields.io/badge/baileys-7.x-25D366?logo=whatsapp&logoColor=white">
+  <img alt="CI" src="https://github.com/teethaking/Vortex-WhatsApp-AI-Bot/actions/workflows/ci.yml/badge.svg">
 </p>
 
-WhatsApp AI bot by Tobe, built on Baileys. It has an AI assistant (Riri) that chats like a person and asks the owner before doing anything for other people, plus group management, stickers, video and audio downloads, text to speech, view-once saving, anti-delete, games, sudo users and sticker-bound commands.
+WhatsApp AI bot by Tobe, built on Baileys 7. It has an AI assistant (Riri) that chats like a person and asks the owner before doing anything for other people, plus group management, stickers, video and audio downloads, text to speech, view-once saving, anti-delete, games, sudo users and sticker-bound commands.
 
 ## 🎧 Songs and downloads
 
@@ -28,7 +29,16 @@ Needs **Node.js 20 or newer**. ffmpeg and yt-dlp are set up automatically on fir
 
 1. Run the bot once anywhere (panel, VPS, your PC) with `OWNER_NUMBER` and `USE_PAIRING_CODE=true`.
 2. The console prints `Pairing code: XXXX-XXXX`. On your phone: WhatsApp > Settings > Linked devices > Link a device > **Link with phone number instead**, then type it.
-3. Once linked, send `.exportsession` to the bot in your own chat. It replies with `VOLTRON:~...`. That is your `SESSION_ID`. Keep it secret, it is your WhatsApp login.
+3. Once linked, send `.exportsession` to the bot in your own chat. It replies with `VORTEX:~...`. That is your `SESSION_ID`. Keep it secret, it is your WhatsApp login.
+
+### Link with a phone number (pairing code) — or with a QR
+
+The deployed bot serves two link pages on its public URL (the health server port):
+
+- **`/pairing`** — shows the live pairing code while the bot is unlinked (refreshes every 10s; codes die after ~2 minutes). Set `USE_PAIRING_CODE=true` and `OWNER_NUMBER` (digits with country code), deploy, open `/pairing`, and type the code on your phone: WhatsApp > Settings > Linked devices > Link a device > **Link with phone number instead**.
+- **`/qr`** — shows a scannable QR code while the bot is unlinked. WhatsApp > Linked devices > Link a device > point your phone at it. This is the reliable path.
+
+**Android identity caveat.** The bot identifies as an Android phone (`['Chrome', 'Android', '']`) because WhatsApp only delivers view-once messages to Android-identity linked devices — that is what makes `.save` / `.vv` work. But WhatsApp rejects pairing codes from an Android identity (it treats the bot as a primary device). So for a **number-based first link**, either use the QR page (works with the Android identity), or temporarily switch the identity to `Browsers.ubuntu('Chrome')` for the first link and switch it back afterwards. Baileys 7 exports `Browsers.android`, so the literal triple above can be written as `Browsers.android('Chrome')` — same identity, cleaner code. Once linked, the login lives in `session/` (or on a Railway volume at `/app/session`) and survives restarts — no relinking.
 
 ### Bot hosting panel (Pterodactyl, Katabump, Bot-Hosting.net ...)
 
@@ -40,7 +50,7 @@ Fork this repo, then create an app from it (the `app.json` and `heroku.yml` are 
 
 ### Railway
 
-[![Deploy on Railway](https://railway.app/button.svg)](https://railway.app/new/template?template=https://github.com/teethaking/Voltron-WhatsApp-AI-Bot)
+[![Deploy on Railway](https://railway.app/button.svg)](https://railway.app/new/template?template=https://github.com/teethaking/Vortex-WhatsApp-AI-Bot)
 
 Click the button (or fork the repo and create a Railway project from it), then set these variables:
 
@@ -49,17 +59,17 @@ Click the button (or fork the repo and create a Railway project from it), then s
 | `OWNER_NUMBER` | Your WhatsApp number with country code, digits only (required) |
 | `USE_PAIRING_CODE` | `true` — the pairing code prints in the deploy logs |
 | `SESSION_ID` | Leave empty the first time. After linking, send `.exportsession` to the bot and paste the reply here so the login survives redeploys |
-| `DATABASE_URL` | Optional but recommended: add a Postgres service in the same Railway project and use its connection string — the login and settings then survive every redeploy with no relinking |
+| `DATABASE_URL` | Optional: add a Postgres service and the bot mirrors its login and settings to it. The Railway deploy uses a volume at `/app/session` instead (recommended) — the login survives redeploys with no relinking either way |
 
-Steps: deploy, open the deploy logs, copy the `Pairing code: XXXX-XXXX`, link it on your phone (WhatsApp > Linked devices > Link with phone number), then send `.exportsession` to the bot and put the reply in `SESSION_ID` (or add the Postgres service and `DATABASE_URL`). Railway gives the app a `PORT`, so the built-in health page answers it. Railway keeps no disk between deploys, so without `DATABASE_URL` the session is lost on redeploy — either use Postgres (recommended) or add a volume in the service settings mounted at `/app/session` (and another at `/app/data` for settings). ffmpeg comes from the bundled build, nothing extra to install.
+Steps: deploy, then link it — either open the `/qr` page on the public URL and scan it, or set `USE_PAIRING_CODE=true` and open the `/pairing` page (or copy the `Pairing code: XXXX-XXXX` from the deploy logs) and type the code on your phone (WhatsApp > Linked devices > Link with phone number). Once linked, send `.exportsession` to the bot and put the reply in `SESSION_ID` if you ever move hosts. Railway gives the app a `PORT`, so the built-in health page answers it. The login lives on a volume mounted at `/app/session` (add one in the service settings; another at `/app/data` keeps settings), so it survives redeploys with no relinking — no Postgres needed. ffmpeg comes from the bundled build, nothing extra to install.
 
 ### Docker / VPS
 
 ```bash
-docker build -t voltron .
-docker run -d --name voltron --restart unless-stopped \
-  -e OWNER_NUMBER=2348012345678 -e SESSION_ID='VOLTRON:~...' \
-  -v $PWD/session:/app/session -v $PWD/data:/app/data voltron
+docker build -t vortex .
+docker run -d --name vortex --restart unless-stopped \
+  -e OWNER_NUMBER=2348012345678 -e SESSION_ID='VORTEX:~...' \
+  -v $PWD/session:/app/session -v $PWD/data:/app/data vortex
 ```
 
 Without Docker: `npm install`, `cp .env.example .env`, edit it, `npm start` (use pm2 or systemd to keep it alive).
@@ -81,7 +91,7 @@ Without Docker: `npm install`, `cp .env.example .env`, edit it, `npm start` (use
 
 ### Database (no restarts, no relinking, no glitches)
 
-Set `DATABASE_URL` to any Postgres connection string (Neon, Supabase, Railway, Heroku Postgres, Aiven all have free tiers) and the bot keeps its WhatsApp login, encryption keys and settings (sudo list, sticker commands, timers, menu image) in the database. Restarts and redeploys then pick up exactly where it stopped, which `SESSION_ID` cannot do because it is only a snapshot and goes stale. Link once, never again. Logging the bot out from your phone clears the saved login so it asks to link again. Use one database per bot, and only one running copy.
+Set `DATABASE_URL` to any Postgres connection string (Neon, Supabase, Railway, Heroku Postgres, Aiven all have free tiers) and the bot mirrors its WhatsApp login, encryption keys and settings (sudo list, sticker commands, timers, menu image) to the database. (On Railway the deploy uses a volume at `/app/session` instead — same result, no Postgres needed.) Restarts and redeploys then pick up exactly where it stopped, which `SESSION_ID` cannot do because it is only a snapshot and goes stale. Link once, never again. Logging the bot out from your phone clears the saved login so it asks to link again. Use one database per bot, and only one running copy.
 
 ## Access
 

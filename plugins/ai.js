@@ -9,7 +9,7 @@ const { num, getTargets } = require('../lib/group');
 const { parseDuration, formatDuration } = require('../lib/time');
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// "riri ...", "Riri, ...", "@voltron ..." at the start of a message
+// "riri ...", "Riri, ...", "@vortex ..." at the start of a message
 const NAME_RE = new RegExp(`^\\s*@?(?:${[config.aiName, config.botName].map(esc).join('|')})\\b[\\s,:!.\\-]*`, 'i');
 
 const MAX_HISTORY = 14;
