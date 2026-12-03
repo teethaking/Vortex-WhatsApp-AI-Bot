@@ -3,7 +3,9 @@ const scheduler = require('../lib/scheduler');
 const { parseDuration, formatDuration } = require('../lib/time');
 const {
   num,
+  isAdmin,
   isBot,
+  botIsAdmin,
   getTargets,
   guard,
   findParticipant,
@@ -58,30 +60,38 @@ module.exports = {
     },
 
     {
-      name: 'kickall',
-      aliases: ['removeall'],
+      name: 'dlt',
+      aliases: ['delete', 'del'],
       cat: 'Group',
-      desc: 'Remove everyone except admins and the bot (40 at a time): .kickall',
+      desc: 'Delete a message. Reply to the message with .dlt (in a group I must be admin to delete other people\'s messages).',
       async run(ctx) {
-        const meta = await guard(ctx);
-        if (!meta) return;
-        const removable = meta.participants.filter((p) => !protectedReason(ctx, meta, p));
-        if (!removable.length) return ctx.reply('There is no one to remove.');
-        const batch = removable.slice(0, 40);
-        await ctx.reply(`Removing ${batch.length} member(s)...`);
-        let removed = 0;
-        for (const p of batch) {
-          try {
-            await ctx.sock.groupParticipantsUpdate(ctx.jid, [p.id], 'remove');
-            removed++;
-          } catch (e) {
-            console.error('kickall failed:', e.message);
+        if (!ctx.quoted) return ctx.reply(`Reply to the message you want to delete, then send ${ctx.config.prefix}dlt`);
+        const isOwn = isBot(ctx.sock, { id: ctx.quoted.participant });
+        if (ctx.isGroup && !isOwn) {
+          // deleting someone else's message in a group needs bot admin + the user to be an admin
+          const meta = await ctx.sock.groupMetadata(ctx.jid).catch(() => null);
+          if (!meta) return;
+          if (!botIsAdmin(meta, ctx.sock)) return ctx.reply('Make me a group admin first so I can delete messages.');
+          if (!ctx.isOwner && !ctx.isSudo && !isAdmin(meta, ctx.sender)) {
+            return ctx.reply('Only group admins can delete other people\'s messages.');
           }
-          await sleep(1500);
         }
-        await ctx.reply(
-          `Removed ${removed}/${batch.length}.${removable.length > 40 ? ' Run it again for the rest.' : ''}`
-        );
+        if (!ctx.isGroup && !isOwn) {
+          return ctx.reply('I can only delete my own messages here — WhatsApp does not let me delete yours in a private chat.');
+        }
+        const key = {
+          remoteJid: ctx.jid,
+          id: ctx.quoted.stanzaId,
+          fromMe: isOwn,
+          participant: ctx.quoted.participant,
+        };
+        try {
+          await ctx.sock.sendMessage(ctx.jid, { delete: key });
+        } catch (e) {
+          return ctx.reply(`Could not delete that message: ${e.message.split('\n')[0]}`);
+        }
+        // tidy up: delete the .dlt command message itself too (works in groups where I am admin)
+        await ctx.sock.sendMessage(ctx.jid, { delete: ctx.msg.key }).catch(() => {});
       },
     },
 
