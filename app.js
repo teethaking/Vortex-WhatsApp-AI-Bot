@@ -195,6 +195,9 @@ async function wipeSessionOnce() {
     const dir = path.resolve('session');
     let removed = 0;
     for (const f of fs.readdirSync(dir)) {
+      // Keep the bot's settings (sudo, mode, etc.) — they live in session/data
+      // on the same volume so they survive redeploys; only the login is wiped.
+      if (f === 'data') continue;
       fs.rmSync(path.join(dir, f), { recursive: true, force: true });
       removed++;
     }
