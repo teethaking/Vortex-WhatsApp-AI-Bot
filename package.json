@@ -21,7 +21,7 @@
   ],
   "author": "teethaking",
   "dependencies": {
-    "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "@whiskeysockets/baileys": "^7.0.1",
     "dotenv": "^16.4.5",
     "google-tts-api": "^2.0.2",
     "libsignal": "file:./vendor/libsignal",
