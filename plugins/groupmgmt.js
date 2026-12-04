@@ -122,19 +122,6 @@ module.exports = {
       },
     },
     {
-      name: 'add',
-      desc: 'Add a number to the group: .add 2348012345678',
-      async run(ctx) {
-        const meta = await guard(ctx);
-        if (!meta) return;
-        const numbers = ctx.args.map((a) => a.replace(/\D/g, '')).filter((d) => d.length >= 7 && d.length <= 15);
-        if (!numbers.length) return ctx.reply(`Give a number with country code: ${ctx.config.prefix}add 2348012345678`);
-        const res = await ctx.sock.groupParticipantsUpdate(ctx.jid, numbers.map((n) => `${n}@s.whatsapp.net`), 'add');
-        const lines = res.map((r) => `${String(r.status) === '200' ? '✅' : '❌'} +${num(r.jid || '')} ${String(r.status) === '200' ? 'added' : String(r.status) === '403' ? '(privacy: send them the invite link instead)' : `(code ${r.status})`}`);
-        await ctx.reply(lines.join('\n'));
-      },
-    },
-    {
       name: 'tagall',
       aliases: ['everyone'],
       desc: 'Mention every member. Add a message: .tagall meeting at 5',
