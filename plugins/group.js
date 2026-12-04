@@ -99,7 +99,7 @@ module.exports = {
       name: 'tempkick',
       aliases: ['tkick'],
       cat: 'Group',
-      desc: 'Remove someone temporarily, then add them back. Usage: .tempkick 10m @user (s/m/h/d)',
+      desc: 'Remove someone temporarily, then send them an invite link to rejoin. Usage: .tempkick 10m @user (s/m/h/d)',
       async run(ctx) {
         const meta = await guard(ctx);
         if (!meta) return;
@@ -128,7 +128,7 @@ module.exports = {
           await ctx.sock.sendMessage(
             ctx.jid,
             {
-              text: `Removed ${done.map((j) => '@' + num(j)).join(', ')} for ${formatDuration(ms)}. I will add them back after that.`,
+              text: `Removed ${done.map((j) => '@' + num(j)).join(', ')} for ${formatDuration(ms)}. I'll send them an invite link to rejoin after that.`,
               mentions: done,
             },
             { quoted: ctx.msg }
