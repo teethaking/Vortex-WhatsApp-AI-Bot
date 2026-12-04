@@ -20,15 +20,27 @@ module.exports = {
         const targets = getTargets(ctx);
         if (!targets.length) return ctx.reply(`Usage: ${ctx.config.prefix}addsudo @user (or reply, or a number)`);
         const added = [];
+        const already = [];
         for (const jid of targets) {
           const n = num(jid);
-          if (!store.db.sudo.includes(n)) store.db.sudo.push(n);
-          added.push(jid);
+          if (store.db.sudo.includes(n)) {
+            already.push(jid);
+          } else {
+            store.db.sudo.push(n);
+            added.push(jid);
+          }
         }
         store.saveNow();
+        const lines = [];
+        if (added.length) lines.push(`Sudo added: ${added.map((j) => '@' + num(j)).join(', ')}`);
+        if (already.length === 1) {
+          lines.push(`That user is already a sudo: @${num(already[0])}`);
+        } else if (already.length > 1) {
+          lines.push(`Already sudo: ${already.map((j) => '@' + num(j)).join(', ')}`);
+        }
         await ctx.sock.sendMessage(
           ctx.jid,
-          { text: `Sudo added: ${added.map((j) => '@' + num(j)).join(', ')}`, mentions: added },
+          { text: lines.join('\n'), mentions: [...added, ...already] },
           { quoted: ctx.msg }
         );
       },
