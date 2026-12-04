@@ -129,25 +129,52 @@ let latestPairing = { code: null, at: 0 }; // live pairing code + when it was pr
 let latestQR = { data: null, at: 0 }; // live QR string + when it arrived
 let linked = false; // set once the bot connects to WhatsApp
 let currentBrowserIsDesktop = false; // true when this socket booted with a desktop identity (for pairing)
-let connectedAt = 0; // when the current link opened (for the watchdog)
+let connectedAt = 0; // when the current link opened
 
-// Keep the link fresh: a WhatsApp socket can go "zombie" — still showing as
-// connected while WhatsApp stops delivering messages to it (happened 2026-12-03:
-// Riri answered at 13:11, then nothing from 14:55 even though the bot was up
-// and linked; a restart fixed it). Reconnect on a schedule so a stale socket
-// never lasts long. The session lives on disk, so reconnecting needs no scan.
-// RECONNECT_HOURS env var overrides the default (6h). Only runs while linked.
-const RECONNECT_HOURS = Number(process.env.RECONNECT_HOURS || 6);
+// Liveness watchdog: the old 6h reconnect measured time since `connectedAt`,
+// but the socket drops and reconnects on its own about every 50 minutes,
+// resetting that timer — so it could never fire (proven 2026-12-04: the bot
+// went deaf overnight while the socket kept reconnecting). Track instead the
+// last time WhatsApp actually delivered a message. If nothing arrives for
+// ~3h in the daytime (06:00-23:00 WAT) or ~8h overnight, the socket is
+// probably a zombie: restart it once. If a restart still brings no message
+// within another window, stop restarting and say so loudly — a restart does
+// not fix a deaf session (proven 2026-12-04 07:59 WAT), only a fresh link
+// does — and DM the owner, since a zombie socket can still send.
+// LIVENESS_DAY_HOURS / LIVENESS_NIGHT_HOURS env vars override the defaults.
+let lastMessageAt = 0; // last incoming (not fromMe) messages.upsert event
+let livenessRestarts = 0; // socket restarts taken for silence, since the last message
+let livenessEscalated = false; // true once we've declared NEEDS-RE-LINK
+const LIVENESS_DAY_HOURS = Number(process.env.LIVENESS_DAY_HOURS || 3);
+const LIVENESS_NIGHT_HOURS = Number(process.env.LIVENESS_NIGHT_HOURS || 8);
 let watchdogStarted = false;
 function startWatchdog() {
   if (watchdogStarted) return;
   watchdogStarted = true;
   setInterval(() => {
-    if (!linked || !connectedAt) return;
-    const upHours = (Date.now() - connectedAt) / 3_600_000;
-    if (upHours >= RECONNECT_HOURS) {
-      console.log(`Link has been up ${upHours.toFixed(1)}h, reconnecting to keep it fresh...`);
+    if (!linked) return;
+    // No message yet since (re)link: grace runs from when the link opened.
+    const last = lastMessageAt || connectedAt;
+    if (!last) return;
+    const idleHours = (Date.now() - last) / 3_600_000;
+    // Railway runs on UTC; WAT is UTC+1.
+    const watHour = (new Date().getUTCHours() + 1) % 24;
+    const dayTime = watHour >= 6 && watHour < 23;
+    const limit = dayTime ? LIVENESS_DAY_HOURS : LIVENESS_NIGHT_HOURS;
+    if (idleHours < limit) return;
+    if (livenessEscalated) return; // already declared; don't restart in a loop
+    if (livenessRestarts === 0) {
+      livenessRestarts = 1;
+      console.log(`No incoming message for ${idleHours.toFixed(1)}h (limit ${limit}h), restarting the socket to shake off a possible zombie link...`);
       boot();
+      return;
+    }
+    // One restart already failed to restore receiving: a restart cannot fix
+    // this — only a fresh link can. Say so and stop restarting.
+    livenessEscalated = true;
+    console.log(`NEEDS-RE-LINK: still no incoming message ${idleHours.toFixed(1)}h after a socket restart — the session is deaf. Restarting will not fix it; wipe the session and link again with a fresh pairing code.`);
+    if (config.ownerNumber && current) {
+      current.sendMessage(`${config.ownerNumber}@s.whatsapp.net`, { text: '⚠️ Vortex is deaf: no incoming message for hours even after a restart. I need a fresh link — wipe the session and re-link me with a pairing code.' }).catch((e) => console.error('liveness owner DM failed:', e.message));
     }
   }, 30 * 60_000).unref();
 }
@@ -362,6 +389,14 @@ async function start() {
   sock.ev.on('messages.upsert', async ({ messages, type, requestId }) => {
     for (const msg of messages) {
       msgcache.set(msg); // remember it (retries, emoji-save, statuses)
+      if (!msg.key.fromMe) {
+        // Liveness signal: any incoming delivery proves the socket hears.
+        // (Decrypt-fail placeholders count too — they are still deliveries;
+        // the zombie state is *no* upsert events at all.)
+        lastMessageAt = Date.now();
+        livenessRestarts = 0;
+        livenessEscalated = false;
+      }
       if (requestId) console.log(`Your phone sent back a message that was missing (${isViewOnce(msg.message) ? 'view-once, ' : ''}${msg.message ? 'has content' : 'empty'}).`);
       if (type === 'notify' && !msg.key.fromMe && isViewOnce(msg.message)) {
         // grab the file now: WhatsApp deletes it from its servers once the phone opens it
