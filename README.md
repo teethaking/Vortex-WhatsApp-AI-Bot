@@ -174,7 +174,6 @@ Reply to a sticker with `.setcmd vv me`. From then on, whenever you (or a sudo u
 | Command | What it does |
 |---|---|
 | `.promote` / `.demote @user` | Give or remove admin |
-| `.add 234801...` | Add a number |
 | `.tagall [text]` · `.hidetag text` · `.tagadmins` | Mention everyone / silently / admins |
 | `.link` · `.resetlink` | Invite link / reset it |
 | `.gname` · `.gdesc` · `.setgpp` | Group name, description, picture (reply to a photo) |
