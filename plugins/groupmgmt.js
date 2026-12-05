@@ -9,6 +9,9 @@ const GROUP_LINK = /(chat\.whatsapp\.com\/[A-Za-z0-9]{8,}|whatsapp\.com\/(channe
 const ANY_LINK = /((https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|net|org|io|me|co|xyz|ng|link|app|site|online|info)\b\S*)/i;
 const say = (ctx, text, mentions = []) => ctx.sock.sendMessage(ctx.jid, { text, mentions }, { quoted: ctx.msg });
 
+// Pending .kickall confirmations: group jid -> { by, at, count }. Expires after 60s.
+const pendingKickall = new Map();
+
 const fill = (tpl, { user, group, count }) =>
   tpl.replace(/@user|\{user\}/gi, `@${num(user)}`).replace(/\{group\}/gi, group).replace(/\{count\}/gi, String(count));
 
@@ -119,6 +122,38 @@ module.exports = {
         if (!targets.length) return ctx.reply(`Reply to someone or @mention them: ${ctx.config.prefix}demote @user`);
         await ctx.sock.groupParticipantsUpdate(ctx.jid, targets.map((p) => p.id), 'demote');
         await say(ctx, `⬇️ Demoted ${targets.map((p) => '@' + num(p.id)).join(', ')}`, targets.map((p) => p.id));
+      },
+    },
+    {
+      name: 'kickall',
+      aliases: ['removeall'],
+      desc: 'Remove everyone from the group. .kickall shows a warning, .kickall yes confirms',
+      async run(ctx) {
+        const meta = await guard(ctx);
+        if (!meta) return;
+        const arg = (ctx.args[0] || '').toLowerCase();
+        const targets = meta.participants.filter((p) => !protectedReason(ctx, meta, p));
+        if (!targets.length) return ctx.reply('There is nobody I can remove here.');
+        if (arg !== 'yes') {
+          pendingKickall.set(ctx.jid, { by: ctx.sender, at: Date.now(), count: targets.length });
+          return ctx.reply(
+            `⚠️ This will remove *${targets.length}* member(s) from this group (everyone except me, the owner${ctx.isOwner ? '' : ' and the admins'}).\n` +
+            `Reply with *${ctx.config.prefix}kickall yes* within 60 seconds to confirm.`
+          );
+        }
+        const pending = pendingKickall.get(ctx.jid);
+        if (!pending || pending.by !== ctx.sender || Date.now() - pending.at > 60000) {
+          return ctx.reply(`Run *${ctx.config.prefix}kickall* first, then confirm with *${ctx.config.prefix}kickall yes* within 60 seconds.`);
+        }
+        pendingKickall.delete(ctx.jid);
+        let removed = 0;
+        for (let i = 0; i < targets.length; i += 10) {
+          const batch = targets.slice(i, i + 10);
+          const ok = await ctx.sock.groupParticipantsUpdate(ctx.jid, batch.map((p) => p.id), 'remove').catch(() => null);
+          if (ok) removed += batch.length;
+          await sleep(1000);
+        }
+        await say(ctx, `🧹 Cleared the group — removed ${removed} member(s).`);
       },
     },
     {
