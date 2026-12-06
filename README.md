@@ -137,7 +137,7 @@ Activity for `.sort` is tracked only while the bot is running in the group.
 | `.setcmd <command>` | Reply to a sticker to bind a command to it |
 | `.delcmd` / `.listcmd` | Unbind a sticker / list bindings |
 | `.setmenu` | Send or reply to an image (or pass a link) to show it on `.menu`. `.setmenu reset` removes it |
-| `.antidelete on\|off` | Send messages people delete (text, photos, videos, voice notes, stickers, files up to 20MB) to your DM |
+| `.antidelete private\|chat\|off` | Send messages people delete (text, photos, videos, voice notes, stickers, files up to 20MB) to your DM (`private`) or back to the chat they were deleted from (`chat`). Shows who sent it, when it was sent and when it was deleted |
 | `.antiedit on\|off` | Send the before and after of edited messages to your DM |
 | `.setcookies` / `.delcookies` | Save or delete a YouTube cookies.txt (send the file with `.setcookies` as the caption) |
 
