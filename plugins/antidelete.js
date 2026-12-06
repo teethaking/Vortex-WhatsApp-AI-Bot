@@ -25,6 +25,8 @@ const mediaIds = [];
 const groupNames = new Map();
 
 const enabled = () => store.db.antiDelete || store.db.antiEdit;
+// Where deleted messages go: 'private' (owner DM) or 'chat' (the chat they were deleted from).
+const mode = () => (store.db.antiDeleteMode === 'chat' ? 'chat' : 'private');
 
 function dropEntry(id) {
   const e = cache.get(id);
@@ -103,9 +105,9 @@ async function describeChat(ctx, entry) {
 const when = (ts) =>
   new Date(ts).toLocaleString('en-GB', { timeZone: config.timezone, dateStyle: 'medium', timeStyle: 'medium' });
 
-/** Send a text or media message to the owner's DM. */
+/** Send a deleted message to its destination: the owner DM ('private') or the chat it was in ('chat'). */
 async function deliver(ctx, entry, header, body) {
-  const to = utils.ownerJid(ctx.sock);
+  const to = mode() === 'chat' ? entry.chat : utils.ownerJid(ctx.sock);
   const mentions = [entry.sender];
 
   if (entry.ready) await entry.ready;
@@ -144,8 +146,9 @@ async function onRevoke(ctx, targetId) {
   const entry = cache.get(targetId);
   if (!entry) return; // we never saw it, nothing to recover
   const chatLabel = await describeChat(ctx, entry);
+  const deletedAt = Date.now();
   const deletedBy = ctx.sender && num(ctx.sender) !== num(entry.sender) ? `\nDeleted by: @${num(ctx.sender)}` : '';
-  const header = headerFor('Deleted message', entry, chatLabel, deletedBy);
+  const header = headerFor('Deleted message', entry, chatLabel, `\nDeleted: ${when(deletedAt)}${deletedBy}`);
   await deliver(ctx, entry, header, entry.text);
   dropEntry(targetId);
 }
@@ -208,10 +211,31 @@ module.exports = {
       aliases: ['antidel'],
       owner: true,
       cat: 'Privacy',
-      desc: 'Send messages people delete (text, photos, videos, voice notes...) to your DM: .antidelete on / off',
+      desc: 'Send messages people delete (text, photos, videos, voice notes...) to your DM or back to the chat: .antidelete private | chat | off',
       async run(ctx) {
-        ctx.command = 'antidelete';
-        return toggle('antiDelete', 'Anti-delete', 'Deleted messages').run(ctx);
+        const sub = (ctx.args[0] || '').toLowerCase();
+        if (sub === 'private' || sub === 'chat') {
+          store.db.antiDelete = true;
+          store.db.antiDeleteMode = sub;
+          store.saveNow();
+          return ctx.reply(
+            `Anti-delete is ON — deleted messages will be sent to ${sub === 'private' ? 'your DM' : 'the chat they were deleted from'}. It can only recover messages I see from now on.`
+          );
+        }
+        if (sub === 'on') {
+          store.db.antiDelete = true;
+          if (!store.db.antiDeleteMode) store.db.antiDeleteMode = 'private';
+          store.saveNow();
+          const dest = mode() === 'chat' ? 'the chat they were deleted from' : 'your DM';
+          return ctx.reply(`Anti-delete is ON. Deleted messages will be sent to ${dest}. It can only recover messages I see from now on.`);
+        }
+        if (sub === 'off') {
+          store.db.antiDelete = false;
+          store.saveNow();
+          return ctx.reply('Anti-delete is OFF.');
+        }
+        const state = store.db.antiDelete ? `ON (${mode()})` : 'OFF';
+        return ctx.reply(`Anti-delete is ${state}.\nUsage: ${ctx.config.prefix}antidelete private | chat | off`);
       },
     },
     {
