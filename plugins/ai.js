@@ -11,6 +11,8 @@ const { parseDuration, formatDuration } = require('../lib/time');
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // "riri ...", "Riri, ...", "@vortex ..." at the start of a message
 const NAME_RE = new RegExp(`^\\s*@?(?:${[config.aiName, config.botName].map(esc).join('|')})\\b[\\s,:!.\\-]*`, 'i');
+// The name as a word anywhere ("hey riri ...", "abeg riri check this") — owner/sudo only, see onMessage.
+const NAME_WORD_RE = new RegExp(`\\b(?:${[config.aiName, config.botName].map(esc).join('|')})\\b`, 'i');
 
 const MAX_HISTORY = 14;
 const PENDING_TTL = 30 * 60 * 1000;
@@ -335,13 +337,23 @@ function resolveRequests(ctx, rest) {
 module.exports = {
   async onMessage(ctx) {
     const aichat = !!store.db.aiChatAll[ctx.jid];
-    if (!store.db.aiChats[ctx.jid] && !aichat) return;
     const text = getText(ctx.msg.message).trim();
     if (!text || text.startsWith(ctx.config.prefix)) return;
 
+    // Owner/sudo shortcut: just say my name ("riri ...", "hey riri ...") and I
+    // answer — no .ai on needed in that chat. Everyone else still needs .ai on.
+    // (The bot's own messages never reach here: handler drops them via `sent`.)
+    const byName = (ctx.isOwner || ctx.isSudo) && NAME_WORD_RE.test(text);
+    if (!byName && !store.db.aiChats[ctx.jid] && !aichat) return;
+
     // Auto-AI chat: in a group with .aichat on, every message is a prompt —
     // no need to say my name, tag me, or reply to me first.
-    const prompt = aichat && ctx.isGroup ? text : addressedPrompt(ctx, text);
+    // byName takes precedence so an owner/sudo message only ever gets one reply.
+    const prompt = byName
+      ? text.replace(NAME_RE, '').trim() || 'hi'
+      : aichat && ctx.isGroup
+        ? text
+        : addressedPrompt(ctx, text);
     if (!prompt) return;
 
     const key = `${ctx.jid}|${ctx.sender}`;
@@ -361,7 +373,7 @@ module.exports = {
     {
       name: 'ai',
       cat: 'AI',
-      desc: 'AI in this chat: .ai private (only owner + sudo) / .ai group (anyone) / .ai on / .ai off / .ai clear',
+      desc: 'AI in this chat: .ai private (only owner + sudo) / .ai group (anyone) / .ai on / .ai off / .ai clear. Owner + sudo can always just say "riri ..." — no .ai on needed',
       async run(ctx) {
         if (!(ctx.isOwner || ctx.isSudo)) return ctx.reply('Only the owner or sudo users can switch the AI.');
         const sub = (ctx.args[0] || '').toLowerCase();
@@ -399,7 +411,9 @@ module.exports = {
           delete store.db.aiChats[ctx.jid];
           if (store.db.aiMode) delete store.db.aiMode[ctx.jid];
           store.saveNow();
-          return ctx.reply(`${config.aiName} is off in this chat.`);
+          return ctx.reply(
+            `${config.aiName} is off in this chat. You and sudo users can still call her by name ("${config.aiName.toLowerCase()} ...").`
+          );
         }
         if (sub === 'clear') {
           histories.delete(ctx.jid);

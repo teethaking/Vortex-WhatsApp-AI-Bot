@@ -170,6 +170,8 @@ Reply to a sticker with `.setcmd vv me`. From then on, whenever you (or a sudo u
 
 **Emoji save.** React to any photo, video, voice note, view-once or status with 😍 🔥 💾 📥 👍 (only you and sudo users count) and the file arrives in your DM. `.reactsave on|off` switches it, `.setreact 😍 🔥` changes the emojis. The bot has to have seen the message while running (it remembers about 12 hours).
 
+**Command reactions.** The bot reacts to some commands (`.save` 💾, `.vote` ✅/❌). `.reactions off` (owner or sudo) turns those off everywhere; `.reactions on` brings them back. The setting survives restarts.
+
 **Group management** (admins, sudo, owner; the bot must be admin where it deletes or removes)
 | Command | What it does |
 |---|---|
@@ -234,7 +236,7 @@ The bot now also answers WhatsApp's delivery retries (this was a common cause of
 
 ## AI assistant (Riri)
 
-Turn it on per chat with `.ai on` (owner or sudo). Then, in that chat:
+The owner and sudo users can always reach her just by saying her name — `riri ...` or `hey riri ...` — in any chat, no `.ai on` needed. For everyone else, turn it on per chat with `.ai on` (owner or sudo). Then, in that chat:
 
 - In groups, people say `riri ...`, tag the bot, or reply to one of its messages. In private chats it answers every message.
 - It chats like a person and keeps a short memory of the conversation (`.ai clear` resets it). `.ask <question>` works even when it is off.
