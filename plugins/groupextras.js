@@ -114,6 +114,7 @@ module.exports = {
           current.yes.delete(voter);
           current.no.delete(voter);
           (yes ? current.yes : current.no).add(voter);
+          if (store.db.cmdReactions === false) return;
           return ctx.sock.sendMessage(ctx.jid, { react: { text: yes ? '✅' : '❌', key: ctx.msg.key } });
         }
         if (arg === 'result' || arg === 'results') return ctx.reply(current ? tally(current) : 'No vote is running.');

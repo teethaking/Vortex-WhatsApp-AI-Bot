@@ -125,7 +125,9 @@ ${text}` });
         } catch (e) {
           return sock.sendMessage(me, { text: `Could not save that message: ${e.message}` });
         }
-        await sock.sendMessage(ctx.jid, { react: { text: '💾', key: ctx.msg.key } }).catch(() => {});
+        if (store.db.cmdReactions !== false) {
+          await sock.sendMessage(ctx.jid, { react: { text: '💾', key: ctx.msg.key } }).catch(() => {});
+        }
       },
     },
     {

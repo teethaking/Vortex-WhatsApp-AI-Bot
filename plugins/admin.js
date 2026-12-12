@@ -95,6 +95,28 @@ module.exports = {
       },
     },
 
+    // ---------- command reactions ----------
+    {
+      name: 'reactions',
+      aliases: ['cmdreactions'],
+      cat: 'Owner',
+      desc: 'Emoji reactions on commands (.save 💾, .vote ✅/❌): .reactions off stops them, .reactions on brings them back (owner + sudo)',
+      async run(ctx) {
+        if (!(ctx.isOwner || ctx.isSudo)) return ctx.reply('Only the owner or sudo users can switch command reactions.');
+        const arg = (ctx.args[0] || '').toLowerCase();
+        if (arg === 'on' || arg === 'off') {
+          store.db.cmdReactions = arg === 'on';
+          store.saveNow();
+        }
+        return ctx.reply(
+          `Command reactions are *${store.db.cmdReactions === false ? 'OFF' : 'ON'}*.` +
+            (store.db.cmdReactions === false
+              ? `\nNo emoji on ${ctx.config.prefix}save or ${ctx.config.prefix}vote. Turn back on with ${ctx.config.prefix}reactions on`
+              : `\nTurn them off with ${ctx.config.prefix}reactions off`)
+        );
+      },
+    },
+
     // ---------- sticker commands ----------
     {
       name: 'setcmd',
