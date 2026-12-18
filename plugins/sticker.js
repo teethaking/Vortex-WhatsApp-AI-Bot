@@ -139,7 +139,7 @@ module.exports = {
     },
     {
       name: 'toimg',
-      aliases: ['img', 'photo'],
+      aliases: ['photo'], // 'img' belongs to .image (AI image generation)
       desc: 'Reply to a sticker to turn it into an image',
       async run(ctx) {
         const media = ctx.quoted && findMedia(ctx.quoted.message);

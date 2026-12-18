@@ -22,6 +22,18 @@ const missing = expected.filter((n) => !names.has(n));
 assert.deepStrictEqual(missing, [], `missing commands: ${missing.join(', ')}`);
 assert.deepStrictEqual(clashes, [], `command names used twice: ${clashes.join(', ')}`);
 
+// .dl fallback chain: expired cookies must not be the end of the road.
+const { attempts, isBlockError, explain } = require('../lib/ytdlp');
+const yt = attempts(['https://www.youtube.com/watch?v=dQw4w9WgXcQ']).map((a) => a.label);
+assert.ok(yt.includes('youtube:android_vr') && yt.includes('youtube:tv'), `youtube fallbacks missing: ${yt}`);
+const ig = attempts(['https://www.instagram.com/reel/abc/']).map((a) => a.label);
+assert.ok(ig.includes('instagram:mobile-ua'), `instagram fallback missing: ${ig}`);
+assert.ok(isBlockError(new Error("Sign in to confirm you're not a bot")), 'bot check should retry');
+assert.ok(isBlockError(new Error('HTTP Error 403: Forbidden')), '403 should retry');
+assert.ok(!isBlockError(new Error('Video unavailable')), 'unavailable must fail fast');
+assert.ok(!isBlockError(new Error('Private video')), 'private must fail fast');
+assert.match(explain(new Error('login required')), /blocking this server/);
+
 require('../lib/sticker');
 require('../lib/music');
 require('../lib/updates');

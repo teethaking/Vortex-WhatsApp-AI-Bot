@@ -159,6 +159,8 @@ Hosting servers are often flagged by YouTube. Give yt-dlp a cookies file and it 
 
 It is picked up on the next download, no restart needed. Export it from a private/incognito window with a "cookies.txt" browser extension, and use a spare Google account if you can: it is a login, and YouTube can flag accounts used this way. Cookies expire after a while, so redo it if the error comes back.
 
+Expired cookies no longer kill downloads outright: when a download is blocked, the bot retries without cookies, then with alternate YouTube player clients (`android_vr`, `tv`, `ios`) or a mobile user-agent for Instagram. Optionally set `COBALT_API_URL` (a self-hosted [Cobalt](https://github.com/imputnet/cobalt) instance; `COBALT_API_KEY` if it requires one) as a final fallback for `.dl` / `.audio`.
+
 ### Sticker commands
 
 Quickest way to keep things: `.setcmd save` on a sticker, then reply to any message with that sticker and it lands in your DM, no text typed.
