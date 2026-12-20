@@ -11,8 +11,6 @@ const { parseDuration, formatDuration } = require('../lib/time');
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // "riri ...", "Riri, ...", "@vortex ..." at the start of a message
 const NAME_RE = new RegExp(`^\\s*@?(?:${[config.aiName, config.botName].map(esc).join('|')})\\b[\\s,:!.\\-]*`, 'i');
-// The name as a word anywhere ("hey riri ...", "abeg riri check this") — owner/sudo only, see onMessage.
-const NAME_WORD_RE = new RegExp(`\\b(?:${[config.aiName, config.botName].map(esc).join('|')})\\b`, 'i');
 
 const MAX_HISTORY = 14;
 const PENDING_TTL = 30 * 60 * 1000;
@@ -114,11 +112,8 @@ function addressedPrompt(ctx, text) {
   const m = text.match(NAME_RE);
   if (m) return text.slice(m[0].length).trim() || 'hi';
 
-  const mentioned = ctx.content.extendedTextMessage?.contextInfo?.mentionedJid || [];
-  const botNums = [ctx.sock.user?.id, ctx.sock.user?.lid].filter(Boolean).map(num);
-  if (mentioned.some((j) => botNums.includes(num(j)))) return text.replace(/@\d+/g, '').trim() || 'hi';
-
-  if (ctx.quoted && sent.has(ctx.quoted.stanzaId)) return text; // replying to one of my messages
+  // Groups: only a message that starts with my name counts. Tagging the
+  // owner/bot or replying to one of my messages does not trigger me.
   if (!ctx.isGroup && !ctx.fromMe) return text; // private chats: answer everything
   return null;
 }
@@ -336,24 +331,22 @@ function resolveRequests(ctx, rest) {
 
 module.exports = {
   async onMessage(ctx) {
-    const aichat = !!store.db.aiChatAll[ctx.jid];
     const text = getText(ctx.msg.message).trim();
     if (!text || text.startsWith(ctx.config.prefix)) return;
 
-    // Owner/sudo shortcut: just say my name ("riri ...", "hey riri ...") and I
-    // answer — no .ai on needed in that chat. Everyone else still needs .ai on.
-    // (The bot's own messages never reach here: handler drops them via `sent`.)
-    const byName = (ctx.isOwner || ctx.isSudo) && NAME_WORD_RE.test(text);
-    if (!byName && !store.db.aiChats[ctx.jid] && !aichat) return;
+    // Groups: I only reply when the message starts with my name
+    // ("riri ..."). Tagging the owner/bot, replying to me, mentioning my
+    // name later in the sentence, or a legacy .aichat flag never triggers me.
+    const startsWithName = NAME_RE.test(text);
+    if (ctx.isGroup && !startsWithName) return;
 
-    // Auto-AI chat: in a group with .aichat on, every message is a prompt —
-    // no need to say my name, tag me, or reply to me first.
-    // byName takes precedence so an owner/sudo message only ever gets one reply.
-    const prompt = byName
-      ? text.replace(NAME_RE, '').trim() || 'hi'
-      : aichat && ctx.isGroup
-        ? text
-        : addressedPrompt(ctx, text);
+    // Owner/sudo shortcut: start with my name and I answer — no .ai on
+    // needed in that chat. Everyone else still needs .ai on.
+    // (The bot's own messages never reach here: handler drops them via `sent`.)
+    const byName = (ctx.isOwner || ctx.isSudo) && startsWithName;
+    if (!byName && !store.db.aiChats[ctx.jid]) return;
+
+    const prompt = addressedPrompt(ctx, text);
     if (!prompt) return;
 
     const key = `${ctx.jid}|${ctx.sender}`;
@@ -387,7 +380,7 @@ module.exports = {
           return ctx.reply(
             `${config.aiName} is on in this chat (${mode}). ` +
               (ctx.isGroup
-                ? `Say "${config.aiName.toLowerCase()} ..." , tag me, or reply to one of my messages.`
+                ? `Start your message with "${config.aiName.toLowerCase()} ..." — tagging or replying alone will not trigger me.`
                 : `I will answer every message here.`) +
               `\nPeople who are not the owner or sudo need ${config.ownerName}'s permission before I download or send anything.` +
               warn
@@ -430,7 +423,7 @@ module.exports = {
     {
       name: 'aichat',
       cat: 'AI',
-      desc: 'Auto-AI chat in this group: .aichat on / .aichat off — I reply to every message, no need to say my name (group admins only, off by default)',
+      desc: 'Auto-AI chat is disabled: in groups I only reply to messages starting with my name (legacy .aichat flag is ignored)',
       async run(ctx) {
         if (ctx.isGroup) {
           const meta = await guard(ctx, { needBotAdmin: false });
@@ -440,11 +433,10 @@ module.exports = {
         }
         const sub = (ctx.args[0] || '').toLowerCase();
         if (sub === 'on') {
-          store.db.aiChatAll[ctx.jid] = true;
+          delete store.db.aiChatAll[ctx.jid];
           store.saveNow();
-          const warn = config.aiKey ? '' : '\nNote: AI_API_KEY is not set in .env yet, so I cannot answer.';
           return ctx.reply(
-            `${config.aiName} will now reply to every message in this chat. Turn it off with ${ctx.config.prefix}aichat off.` + warn
+            `Auto-chat is disabled. In groups, ${config.aiName} only replies when a message starts with "${config.aiName.toLowerCase()} ...".`
           );
         }
         if (sub === 'off') {
@@ -454,7 +446,7 @@ module.exports = {
         }
         const on = !!store.db.aiChatAll[ctx.jid];
         await ctx.reply(
-          `${config.aiName} auto-chat is ${on ? 'ON' : 'OFF'} in this chat.\nUsage: ${ctx.config.prefix}aichat on | ${ctx.config.prefix}aichat off`
+          `${config.aiName} auto-chat is disabled${on ? ' (legacy flag set, but ignored)' : ''}. In groups, start with "${config.aiName.toLowerCase()} ...".`
         );
       },
     },

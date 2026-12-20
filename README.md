@@ -238,9 +238,9 @@ The bot now also answers WhatsApp's delivery retries (this was a common cause of
 
 ## AI assistant (Riri)
 
-The owner and sudo users can always reach her just by saying her name — `riri ...` or `hey riri ...` — in any chat, no `.ai on` needed. For everyone else, turn it on per chat with `.ai on` (owner or sudo). Then, in that chat:
+The owner and sudo users can always reach her by starting a message with her name — `riri ...` — in any chat, no `.ai on` needed. For everyone else, turn it on per chat with `.ai on` (owner or sudo). Then, in that chat:
 
-- In groups, people say `riri ...`, tag the bot, or reply to one of its messages. In private chats it answers every message.
+- In groups, people must start the message with `riri ...`; tagging the owner/bot, replying to Riri, mentioning her name later in a sentence, or the legacy `.aichat` flag does not trigger her. In private chats it answers every message when `.ai on` is set.
 - It chats like a person and keeps a short memory of the conversation (`.ai clear` resets it). `.ask <question>` works even when it is off.
 - It can send a song, download a video or audio from a link, and send a voice note. Example: "riri download this song burna boy last last".
 
