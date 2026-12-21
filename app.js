@@ -41,6 +41,7 @@ const { loadPlugins, handle, handleGroupParticipants, handleReaction } = require
 const scheduler = require('./lib/scheduler');
 const { ensureBinaries } = require('./lib/bootstrap');
 const { remote } = require('./lib/remote');
+const { restoreSessionId } = require('./lib/sessionid');
 
 loadPlugins();
 
@@ -64,15 +65,60 @@ function restoreSession() {
   const file = path.join('session', 'creds.json');
   if (!id || fs.existsSync(file)) return;
   try {
-    // accepts "VORTEX:~<base64>" (also the old "VOLTRON:~" and "volt:<base64>"), or bare base64
-    const json = Buffer.from(id.replace(/^[\w-]+:~?/, ''), 'base64').toString('utf8');
-    JSON.parse(json);
-    fs.mkdirSync('session', { recursive: true });
-    fs.writeFileSync(file, json);
-    console.log('Session restored from SESSION_ID.');
+    const n = restoreSessionId(id, 'session');
+    console.log(`Session restored from SESSION_ID (${n} file(s)${n === 1 ? ' — old creds-only id, re-export with .exportsession for full keys' : ', full keys'}).`);
   } catch {
     console.error('SESSION_ID is not valid, ignoring it.');
   }
+}
+
+function isRegistered() {
+  try { return !!JSON.parse(fs.readFileSync(path.join('session', 'creds.json'), 'utf8')).registered; }
+  catch { return false; }
+}
+
+// Console login choice when unlinked: 1 QR, 2 pairing code, 3 paste
+// SESSION_ID. LOGIN_METHOD=qr|code|session skips the prompt;
+// USE_PAIRING_CODE=true keeps the old behaviour. No answer within
+// LOGIN_PROMPT_TIMEOUT_MS (default 60s) falls back to QR so headless
+// hosts never hang.
+async function chooseLogin() {
+  if (isRegistered() || (process.env.SESSION_ID || '').trim()) return;
+  const method = (process.env.LOGIN_METHOD || '').toLowerCase();
+  if (method === 'code') { config.usePairingCode = true; return; }
+  if (method === 'qr' || config.usePairingCode) return;
+  const readline = require('readline');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const ask = (q, ms) => new Promise((resolve) => {
+    let done = false;
+    const t = ms ? setTimeout(() => { if (!done) { done = true; resolve(''); } }, ms) : null;
+    rl.question(q, (a) => { if (!done) { done = true; clearTimeout(t); resolve(a.trim()); } });
+    rl.once('close', () => { if (!done) { done = true; clearTimeout(t); resolve(''); } });
+  });
+  try {
+    if (method !== 'session') {
+      const timeout = Number(process.env.LOGIN_PROMPT_TIMEOUT_MS || 60000);
+      const choice = await ask(
+        `\nHow do you want to link ${config.botName}?\n  1) QR code (scan)\n  2) Pairing code (type on phone)\n  3) Paste SESSION_ID\nType 1, 2 or 3 (QR in ${Math.round(timeout / 1000)}s if no answer): `, timeout);
+      if (choice === '2') {
+        config.usePairingCode = true;
+        if (!config.ownerNumber) {
+          const num = await ask('WhatsApp number with country code (digits only): ', timeout);
+          config.ownerNumber = num.replace(/\D/g, '');
+        }
+        return;
+      }
+      if (choice !== '3') return; // QR
+    }
+    const id = await ask('Paste your SESSION_ID (VORTEX2:~...): ', 0);
+    if (!id) return;
+    try {
+      const n = restoreSessionId(id, 'session');
+      console.log(`SESSION_ID accepted (${n} file(s) restored). Connecting...`);
+    } catch {
+      console.error('That SESSION_ID is not valid. Falling back to QR.');
+    }
+  } finally { rl.close(); }
 }
 
 /** Tiny web server so "web service" hosts (Render, Koyeb, Heroku...) see the app as healthy. */
@@ -447,7 +493,7 @@ function boot() {
     setTimeout(boot, 10_000);
   });
 }
-boot();
+chooseLogin().catch((e) => console.error('login choice:', e.message)).finally(boot);
 
 process.on('unhandledRejection', (e) => console.error('unhandledRejection:', e));
 process.on('uncaughtException', (e) => console.error('uncaughtException:', e));

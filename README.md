@@ -29,7 +29,7 @@ Needs **Node.js 20 or newer**. ffmpeg and yt-dlp are set up automatically on fir
 
 1. Run the bot once anywhere (panel, VPS, your PC) with `OWNER_NUMBER` and `USE_PAIRING_CODE=true`.
 2. The console prints `Pairing code: XXXX-XXXX`. On your phone: WhatsApp > Settings > Linked devices > Link a device > **Link with phone number instead**, then type it.
-3. Once linked, send `.exportsession` to the bot in your own chat. It replies with `VORTEX:~...`. That is your `SESSION_ID`. Keep it secret, it is your WhatsApp login.
+3. Once linked, send `.exportsession` to the bot in your own chat. It replies with `VORTEX:~...`. That is your `SESSION_ID` (full login + encryption keys). Keep it secret, it is your WhatsApp login.
 
 ### Link with a phone number (pairing code) — or with a QR
 
@@ -58,7 +58,7 @@ Click the button (or fork the repo and create a Railway project from it), then s
 |---|---|
 | `OWNER_NUMBER` | Your WhatsApp number with country code, digits only (required) |
 | `USE_PAIRING_CODE` | `true` — the pairing code prints in the deploy logs |
-| `SESSION_ID` | Leave empty the first time. After linking, send `.exportsession` to the bot and paste the reply here so the login survives redeploys |
+| `SESSION_ID` | Leave empty the first time. After linking, send `.exportsession` to the bot and paste the reply here so the login survives redeploys. On an unlinked start the console also asks: 1 QR, 2 pairing code, 3 paste SESSION_ID (`LOGIN_METHOD=qr/code/session` skips the prompt) |
 | `DATABASE_URL` | Optional: add a Postgres service and the bot mirrors its login and settings to it. The Railway deploy uses a volume at `/app/session` instead (recommended) — the login survives redeploys with no relinking either way |
 
 Steps: deploy, then link it — either open the `/qr` page on the public URL and scan it, or set `USE_PAIRING_CODE=true` and open the `/pairing` page (or copy the `Pairing code: XXXX-XXXX` from the deploy logs) and type the code on your phone (WhatsApp > Linked devices > Link with phone number). Once linked, send `.exportsession` to the bot and put the reply in `SESSION_ID` if you ever move hosts. Railway gives the app a `PORT`, so the built-in health page answers it. The login lives on a volume mounted at `/app/session` (add one in the service settings; another at `/app/data` keeps settings), so it survives redeploys with no relinking — no Postgres needed. ffmpeg comes from the bundled build, nothing extra to install.

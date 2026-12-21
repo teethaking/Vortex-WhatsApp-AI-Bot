@@ -3,6 +3,7 @@ const store = require('../lib/store');
 const config = require('../config');
 const { downloadMedia, findMedia, getText, ownerJid } = require('../lib/utils');
 const { getTargets, num } = require('../lib/group');
+const { encodeSessionDir } = require('../lib/sessionid');
 
 const startedAt = Date.now();
 
@@ -200,9 +201,8 @@ module.exports = {
       desc: 'Get a SESSION_ID for hosts with no persistent disk (sent only to your own chat)',
       async run(ctx) {
         if (ctx.isGroup) return ctx.reply('Use this in your own private chat with the bot.');
-        const file = 'session/creds.json';
-        if (!fs.existsSync(file)) return ctx.reply('No saved session found.');
-        const id = 'VORTEX:~' + Buffer.from(fs.readFileSync(file)).toString('base64');
+        if (!fs.existsSync('session/creds.json')) return ctx.reply('No saved session found.');
+        const id = encodeSessionDir('session'); // full keys, not creds only
         await ctx.sock.sendMessage(ctx.jid, { text: `🔐 *SESSION_ID* (this is your WhatsApp login, never share it). Put it in your host's SESSION_ID variable, then delete this message.\n\n${id}` });
       },
     },
