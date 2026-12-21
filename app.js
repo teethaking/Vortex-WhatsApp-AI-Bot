@@ -42,6 +42,7 @@ const scheduler = require('./lib/scheduler');
 const { ensureBinaries } = require('./lib/bootstrap');
 const { remote } = require('./lib/remote');
 const { restoreSessionId } = require('./lib/sessionid');
+const { isShortCode, claimShortCode } = require('./lib/shortcode');
 
 loadPlugins();
 
@@ -59,16 +60,20 @@ async function announce(sock) {
   await sock.sendMessage(jid, { text: `${config.botName.toLowerCase()} is ready..\u{1FAC0}`, edit: first.key });
 }
 
-/** Hosts with no persistent disk: restore the login from SESSION_ID (see .exportsession). */
-function restoreSession() {
+/** Hosts with no persistent disk: restore the login from SESSION_ID (see .exportsession).
+ *  SESSION_ID may be a full VORTEX2:~ id or a short VTX-XXXX-... code from
+ *  the pair site (one-time claim, decrypted locally). If a session folder
+ *  already exists the code is NOT claimed, so restarts don't burn it. */
+async function restoreSession() {
   const id = (process.env.SESSION_ID || '').trim();
   const file = path.join('session', 'creds.json');
   if (!id || fs.existsSync(file)) return;
   try {
-    const n = restoreSessionId(id, 'session');
+    const full = isShortCode(id) ? await claimShortCode(id) : id;
+    const n = restoreSessionId(full, 'session');
     console.log(`Session restored from SESSION_ID (${n} file(s)${n === 1 ? ' — old creds-only id, re-export with .exportsession for full keys' : ', full keys'}).`);
-  } catch {
-    console.error('SESSION_ID is not valid, ignoring it.');
+  } catch (e) {
+    console.error(`SESSION_ID could not be restored (${e.message}). If it was a short code it may have expired or been used — pair again.`);
   }
 }
 
@@ -99,7 +104,7 @@ async function chooseLogin() {
     if (method !== 'session') {
       const timeout = Number(process.env.LOGIN_PROMPT_TIMEOUT_MS || 60000);
       const choice = await ask(
-        `\nHow do you want to link ${config.botName}?\n  1) QR code (scan)\n  2) Pairing code (type on phone)\n  3) Paste SESSION_ID\nType 1, 2 or 3 (QR in ${Math.round(timeout / 1000)}s if no answer): `, timeout);
+        `\nHow do you want to link ${config.botName}?\n  1) QR code (scan)\n  2) Pairing code (type on phone)\n  3) Paste session code / SESSION_ID\nType 1, 2 or 3 (QR in ${Math.round(timeout / 1000)}s if no answer): `, timeout);
       if (choice === '2') {
         config.usePairingCode = true;
         if (!config.ownerNumber) {
@@ -110,13 +115,14 @@ async function chooseLogin() {
       }
       if (choice !== '3') return; // QR
     }
-    const id = await ask('Paste your SESSION_ID (VORTEX2:~...): ', 0);
+    const id = await ask('Paste your session code (VTX-XXXX-...) or SESSION_ID (VORTEX2:~...): ', 0);
     if (!id) return;
     try {
-      const n = restoreSessionId(id, 'session');
-      console.log(`SESSION_ID accepted (${n} file(s) restored). Connecting...`);
-    } catch {
-      console.error('That SESSION_ID is not valid. Falling back to QR.');
+      const full = isShortCode(id) ? await claimShortCode(id) : id;
+      const n = restoreSessionId(full, 'session');
+      console.log(`Session accepted (${n} file(s) restored). Connecting...`);
+    } catch (e) {
+      console.error(`That code is not valid (${e.message}). Falling back to QR.`);
     }
   } finally { rl.close(); }
 }
@@ -483,7 +489,6 @@ async function start() {
   });
 }
 
-restoreSession();
 healthServer();
 ensureBinaries();
 
@@ -493,7 +498,11 @@ function boot() {
     setTimeout(boot, 10_000);
   });
 }
-chooseLogin().catch((e) => console.error('login choice:', e.message)).finally(boot);
+restoreSession()
+  .catch((e) => console.error('session restore:', e.message))
+  .then(() => chooseLogin())
+  .catch((e) => console.error('login choice:', e.message))
+  .finally(boot);
 
 process.on('unhandledRejection', (e) => console.error('unhandledRejection:', e));
 process.on('uncaughtException', (e) => console.error('uncaughtException:', e));
