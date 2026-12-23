@@ -141,15 +141,24 @@ function contextInfoOf(ctx) {
  *   is indistinguishable from tagging Riri; that is exactly why a mention
  *   alone, without "riri", must stay silent.)
  * - Non-privileged users tagging/replying without the name prefix: silent.
+ * - Replying to the owner is NOT replying to Riri. The bot runs on Tee's
+ *   number, so a quoted message whose participant is the bot/owner number
+ *   is just as likely Tee's own message (Tee, 2026-12-23 09:50 ANTISOCIAL
+ *   GC: Chijoke replied to Tee, never said "riri", and Riri answered).
+ *   Continuity therefore requires a KNOWN Riri-sent message: the quoted
+ *   stanzaId must be in the sent registry (app.js tags every bot send).
+ *   Participant alone never counts - not for non-privileged users, and not
+ *   for owner/sudo either (they can still just say "riri ..."). After a
+ *   restart the registry is empty, so replying to an old Riri message
+ *   needs the name prefix once.
  */
 function triggerDecision(ctx, text) {
   const privileged = !!(ctx.isOwner || ctx.isSudo);
   const bots = botNumsOf(ctx.sock);
   const mentioned = contextInfoOf(ctx).mentionedJid || [];
   const taggedBot = mentioned.some((j) => bots.includes(num(j)));
-  const repliedBot =
-    (!!ctx.quoted?.stanzaId && sent.has(ctx.quoted.stanzaId)) ||
-    (!!ctx.quoted?.participant && bots.includes(num(ctx.quoted.participant)));
+  const repliedRiri = !!ctx.quoted?.stanzaId && sent.has(ctx.quoted.stanzaId);
+  const repliedBot = repliedRiri;
   // Owner/sudo may put the @tag before the name: "@234... riri good".
   const nameText =
     privileged && taggedBot ? text.replace(/^\s*(?:@\d+[\s,:!.\-]*)+/, '') : text;
@@ -160,10 +169,11 @@ function triggerDecision(ctx, text) {
     (bots.includes(num(ctx.jid)) || (!!config.ownerNumber && num(ctx.jid) === config.ownerNumber));
   // Owner/sudo quoting Riri keeps the conversation going, name or not - but
   // only in groups and self-chat, never in a DM with another person.
-  const continuity = privileged && repliedBot && (!!ctx.isGroup || isSelfChat);
+  const continuity = privileged && repliedRiri && (!!ctx.isGroup || isSelfChat);
   return {
     privileged,
     taggedBot,
+    repliedRiri,
     repliedBot,
     isSelfChat,
     startsWithName,
