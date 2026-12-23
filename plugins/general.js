@@ -75,7 +75,7 @@ function header(ctx, total, speedMs) {
   const ramPct = totalMem ? Math.min(100, Math.round((mem / totalMem) * 100)) : 0;
   const filled = Math.round(ramPct / 10);
   const ramBar = '▰'.repeat(filled) + '▱'.repeat(10 - filled);
-  let version = '3.0.0';
+  let version = '3.0.1';
   try { version = require('../package.json').version || version; } catch { /* keep default */ }
   const host = process.env.RAILWAY_ENVIRONMENT ? 'Railway' : process.env.SPACEIFY ? 'Spaceify' : 'Panel';
   const spaced = botName.length <= 10 ? botName.toUpperCase().split('').join(' ') : botName.toUpperCase();

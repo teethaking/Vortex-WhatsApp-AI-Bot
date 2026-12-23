@@ -121,5 +121,40 @@ require('../lib/updates');
   ); // self-chat, no reply, no name: silent
 }
 
-console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
-process.exit(0);
+// One response per message (v3.0.1): redelivered messages are handled once,
+// a typed command replies once, and a filter reply keeps Riri silent instead
+// of stacking an AI answer on top (the "Feranmi is this photo AI?" double).
+(async () => {
+  const store = require('../lib/store');
+  const sentMsgs = [];
+  const sock = {
+    user: { id: '2349067275925@s.whatsapp.net', lid: '111@lid' },
+    sendMessage: async (jid, content) => { sentMsgs.push({ jid, content }); return { key: { id: `out${sentMsgs.length}` } }; },
+    sendPresenceUpdate: async () => {},
+    groupMetadata: async () => ({ subject: 'test', participants: [] }),
+  };
+  const G = '120363999999999999@g.us';
+  const mk = (id, text) => ({
+    key: { remoteJid: G, id, participant: '2348000000002@s.whatsapp.net', fromMe: false },
+    pushName: 'Tester',
+    message: { conversation: text },
+  });
+
+  await handler.handle(sock, mk('dup1', '.roast'));
+  await handler.handle(sock, mk('dup1', '.roast')); // WhatsApp redelivery
+  assert.strictEqual(sentMsgs.length, 1, `.roast redelivered must reply once, got ${sentMsgs.length}`);
+
+  store.db.groupCfg[G] = { filters: { hello: 'filter says hi' } };
+  store.db.aiChats[G] = true; // Riri would answer "riri hello" if not gated
+  try {
+    await handler.handle(sock, mk('dup2', 'riri hello'));
+  } finally {
+    delete store.db.groupCfg[G];
+    delete store.db.aiChats[G];
+  }
+  assert.strictEqual(sentMsgs.length, 2, `filter + Riri must be one reply, got ${sentMsgs.length - 1}`);
+  assert.strictEqual(sentMsgs[1].content.text, 'filter says hi');
+
+  console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
+  process.exit(0);
+})().catch((e) => { console.error(e); process.exit(1); });

@@ -82,6 +82,8 @@ module.exports = {
       return;
     }
     if (ctx.isOwner) return;
+    // A typed .command gets the command's reply only - no AFK notice on top.
+    if (getText(ctx.msg.message).trim().startsWith(config.prefix)) return;
     if (!(ctx.isGroup ? mentionsOwner(ctx) : true)) return;
     if (Date.now() - (afkSeen.get(ctx.jid) || 0) < 15 * 60 * 1000) return;
     afkSeen.set(ctx.jid, Date.now());

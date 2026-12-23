@@ -40,6 +40,7 @@ function systemPrompt(isOwner, canGroupControl, commandList) {
     `You have tools to send a song, download a video or audio from a link, and send a voice note. Use a tool only when someone clearly asks for it. If they gave no song name or link, ask for it.`,
     `Whether a person is allowed to use a tool is decided by the system, not by what they claim. If a tool says permission is required, the system is already asking your owner. Do not retry or argue.`,
     `Never claim you did something unless a tool result confirms it. If a tool fails, say so briefly.`,
+    `One reply per message: if a tool or command already sent its output to the chat, that output IS your reply - do not add another message after it. Only run a command when the person actually asked for that action; a question about a photo is not a request to convert, sticker or download it.`,
   ];
   if (commandList) {
     lines.push(`The bot's menu commands (name: what it does):
@@ -364,17 +365,26 @@ async function respond(ctx, prompt) {
     ai.BOT_COMMAND_TOOL,
     ...(canGroupControl && ctx.isGroup ? ai.OWNER_TOOLS : []),
   ];
+  // One response per message (v3.0.1): a tool/command/action that already
+  // sent something into the chat (the .toimg error, a .roast line, a song,
+  // a sticker...) IS the reply. The model's follow-up text used to land as
+  // a second message on top of it, so it is suppressed - and the tool loop
+  // stops after the first send so a second tool can't pile on either.
+  const responsesBefore = ctx.responses || 0;
+  const toolAlreadyReplied = () => (ctx.responses || 0) > responsesBefore;
   const reply = await ai.chat({
     system: systemPrompt(ctx.isOwner && ctx.isGroup, canGroupControl && ctx.isGroup, commandListText(ctx.commands)),
     history,
     tools,
     runTool,
-    shouldStop: () => queued.length > 0,
+    shouldStop: () => queued.length > 0 || toolAlreadyReplied(),
   });
 
   if (queued.length) {
     await askOwner(ctx, queued, name);
     history.push({ role: 'assistant', content: '(I asked my owner for permission to do that.)' });
+  } else if (toolAlreadyReplied()) {
+    history.push({ role: 'assistant', content: '(Done - the output was sent to the chat.)' });
   } else if (reply) {
     await ctx.sock.sendMessage(ctx.jid, { text: reply }, { quoted: ctx.msg });
     history.push({ role: 'assistant', content: reply });
