@@ -79,6 +79,7 @@ module.exports = {
       aliases: ['viewonce', 'reveal', 'retrieve'],
       desc: 'Reply to a view-once photo/video/voice note to save it in this chat. Use .vv me to send it to your own chat privately.',
       async run(ctx) {
+        if (!ctx.isOwner && !ctx.isSudo) return ctx.reply('Only the owner or sudo users can reveal view-once messages.');
         const media = resolveQuoted(ctx);
         if (!media) return ctx.reply('Reply to a view-once photo, video or voice note with .vv');
 
@@ -97,6 +98,7 @@ module.exports = {
       aliases: ['keep', 'dmsave'],
       desc: 'Reply to anything (text, photo, video, voice note, sticker, file, view-once) to send a copy to your own DM. Bind it to a sticker with .setcmd save',
       async run(ctx) {
+        if (!ctx.isOwner && !ctx.isSudo) return ctx.reply('Only the owner or sudo users can use .save.');
         const q = ctx.quoted;
         if (!q) return ctx.reply('Reply to a message with .save');
         const sock = ctx.sock;
@@ -123,7 +125,7 @@ ${text}` });
             }
           }
         } catch (e) {
-          return sock.sendMessage(me, { text: `Could not save that message: ${e.message}` });
+          return ctx.reply(`Could not save that message: ${e.message}`);
         }
         if (store.db.cmdReactions !== false) {
           await sock.sendMessage(ctx.jid, { react: { text: '💾', key: ctx.msg.key } }).catch(() => {});

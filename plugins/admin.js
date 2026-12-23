@@ -132,7 +132,7 @@ module.exports = {
         const [name] = bound.split(/\s+/);
         const target = ctx.getCommand(name?.toLowerCase());
         if (!target) return ctx.reply(`"${name || ''}" is not a command. Check ${ctx.config.prefix}menu.`);
-        if (target.owner && ['setcmd', 'delcmd'].includes(target.name)) return ctx.reply('That one cannot be bound to a sticker.');
+        if (['setcmd','delcmd','update','kickall','exportsession','setcookies','delcookies','addsudo','delsudo'].includes(target.name)) return ctx.reply('That one cannot be bound to a sticker.');
 
         store.db.stickerCmds[stickerHash(media.node)] = bound;
         store.saveNow();

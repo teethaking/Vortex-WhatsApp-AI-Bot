@@ -25,7 +25,7 @@ module.exports = {
       desc: 'List your pending reminders in this chat',
       async run(ctx) {
         const now = Date.now();
-        const mine = store.db.timers.filter((t) => t.type === 'remind' && t.group === ctx.jid);
+        const mine = store.db.timers.filter((t) => t.type === 'remind' && t.group === ctx.jid && (t.user === ctx.sender || ctx.isOwner));
         if (!mine.length) return ctx.reply('No pending reminders in this chat.');
         const lines = mine
           .sort((a, b) => a.at - b.at)

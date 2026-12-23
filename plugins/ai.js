@@ -86,6 +86,8 @@ async function runBotCommand(ctx, input) {
     return 'That command is only for the bot owner and sudo users.';
   }
   if (cmd.owner && !ctx.isOwner) return 'That command is for the bot owner only.';
+  const SENSITIVE = new Set(['vv','save','ask','update','exportsession','kickall','setcookies','delcookies','addsudo','delsudo','block','unblock','setpp','setbio']);
+  if (SENSITIVE.has(cmd.name) && !ctx.isOwner && !ctx.isSudo) return 'That command needs the bot owner or a sudo user.';
   const prevArgs = ctx.args;
   const prevText = ctx.text;
   ctx.args = argsText ? argsText.split(/\s+/) : [];
@@ -457,6 +459,9 @@ module.exports = {
       desc: 'Ask the AI one question, even if it is off in this chat: .ask what is a blockchain',
       async run(ctx) {
         if (!ctx.text) return ctx.reply(`Usage: ${ctx.config.prefix}ask <question>`);
+        const cd = (globalThis.__askCd ||= new Map()); const k = ctx.sender; const left = 15000 - (Date.now() - (cd.get(k) || 0));
+        if (left > 0 && !ctx.isOwner && !ctx.isSudo) return ctx.reply(`Slow down small — try again in ${Math.ceil(left / 1000)}s.`);
+        cd.set(k, Date.now());
         await respond(ctx, ctx.text);
       },
     },

@@ -76,14 +76,14 @@ module.exports = {
     effect('bass', 'Boost the bass of an audio / voice note', 'bass=g=14,volume=1.5'),
     effect('fast', 'Speed an audio up', 'atempo=1.5'),
     effect('slow', 'Slow an audio down', 'atempo=0.75'),
-    effect('nightcore', 'Nightcore (faster and higher)', 'asetrate=44100*1.25,aresample=44100'),
+    effect('nightcore', 'Nightcore (faster and higher)', 'aresample=48000,asetrate=48000*1.25,aresample=48000'),
     effect('reverse', 'Play an audio backwards', 'areverse'),
     effect('echo', 'Add an echo to an audio', 'aecho=0.8:0.88:60:0.4'),
     // Voice-note tweaks: reply to a VN and the tweaked version comes back as a voice note.
-    voiceEffect('chipmunk', 'Chipmunk voice: high-pitched and squeaky', 'asetrate=44100*1.8,aresample=44100'),
-    voiceEffect('deep', 'Deep voice: low-pitched and slow', 'asetrate=44100*0.6,aresample=44100'),
+    voiceEffect('chipmunk', 'Chipmunk voice: high-pitched and squeaky', 'aresample=48000,asetrate=48000*1.8,aresample=48000'),
+    voiceEffect('deep', 'Deep voice: low-pitched and slow', 'aresample=48000,asetrate=48000*0.6,aresample=48000'),
     voiceEffect('robot', 'Robot voice', 'vibrato=f=12:d=0.7,flanger=delay=5:depth=2'),
-    voiceEffect('demon', 'Demonic voice: deep with an echo', 'asetrate=44100*0.5,aresample=44100,aecho=0.8:0.88:60:0.5'),
+    voiceEffect('demon', 'Demonic voice: deep with an echo', 'aresample=48000,asetrate=48000*0.5,aresample=48000,aecho=0.8:0.88:60:0.5'),
     voiceEffect('drunk', 'Drunk voice: wobbly and slurred', 'vibrato=f=5:d=0.8,atempo=0.85'),
     {
       name: 'tovideo',

@@ -130,6 +130,7 @@ module.exports = {
         } catch {
           return ctx.reply('No profile picture, or their privacy settings hide it.');
         }
+        if (!url) return ctx.reply('No profile picture, or their privacy settings hide it.');
         await ctx.sock.sendMessage(ctx.jid, { image: await getBuffer(url) }, { quoted: ctx.msg });
       },
     },
@@ -201,6 +202,8 @@ module.exports = {
       desc: 'Get a SESSION_ID for hosts with no persistent disk (sent only to your own chat)',
       async run(ctx) {
         if (ctx.isGroup) return ctx.reply('Use this in your own private chat with the bot.');
+        const selfNums = [config.ownerNumber, num(ctx.sock.user?.id), num(ctx.sock.user?.lid)].filter(Boolean);
+        if (!selfNums.includes(num(ctx.jid))) return ctx.reply('For safety, .exportsession only works in your own chat with the bot (message yourself), never in a DM with someone else.');
         if (!fs.existsSync('session/creds.json')) return ctx.reply('No saved session found.');
         const id = encodeSessionDir('session'); // full keys, not creds only
         await ctx.sock.sendMessage(ctx.jid, { text: `🔐 *SESSION_ID* (this is your WhatsApp login, never share it). Put it in your host's SESSION_ID variable, then delete this message.\n\n${id}` });
@@ -273,9 +276,24 @@ module.exports = {
         }
         if (!text && ctx.quoted) text = getText(ctx.quoted.message);
         if (!text) return ctx.reply('.tr fr hello there  (or reply to a message: .tr yo)');
-        const d = await getJSON(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${encodeURIComponent(text)}`);
-        const out = (d[0] || []).map((x) => x[0]).join('');
-        await ctx.reply(`🌐 *${d[2] || '?'} ➜ ${lang}*\n\n${out}`);
+        try {
+          const d = await getJSON(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${encodeURIComponent(text.slice(0, 1500))}`);
+          const out = (d[0] || []).map((x) => x[0]).join('');
+          if (!out) throw new Error('empty');
+          return ctx.reply(`🌐 *${d[2] || '?'} ➜ ${lang}*\n\n${out}`);
+        } catch { /* Google blocks many server IPs (429) — fall through to Riri's AI */ }
+        if (config.aiKey) {
+          try {
+            const ai = require('../lib/ai');
+            const out = await ai.chat({
+              system: 'You are a translator. Reply with ONLY the translation, nothing else.',
+              history: [{ role: 'user', content: `Translate this text to language code "${lang}":\n\n${text.slice(0, 1500)}` }],
+              tools: [], runTool: async () => '',
+            });
+            if (out) return ctx.reply(`🌐 *➜ ${lang}*\n\n${out}`);
+          } catch { /* fall through */ }
+        }
+        await ctx.reply('Translation service is blocked on this server right now. Try again later.');
       },
     },
     {
@@ -319,8 +337,8 @@ module.exports = {
         let d;
         try {
           d = await getJSON(`https://api.github.com/users/${encodeURIComponent(u)}`);
-        } catch {
-          return ctx.reply('GitHub user not found.');
+        } catch (e) {
+          return ctx.reply(/403|429/.test(e.message) ? 'GitHub rate limit hit on this server. Try again in a bit.' : 'GitHub user not found.');
         }
         const caption = `🐙 *${d.name || d.login}* (@${d.login})\n${d.bio || ''}\n\n📦 Repos: ${d.public_repos}  👥 Followers: ${d.followers}  ➡️ Following: ${d.following}\n🔗 ${d.html_url}`;
         try {
@@ -348,24 +366,37 @@ module.exports = {
       name: 'quote',
       desc: 'A random quote',
       async run(ctx) {
-        const [q] = await getJSON('https://zenquotes.io/api/random');
-        await ctx.reply(`💬 _${q.q}_\n— *${q.a}*`);
+        try {
+          const [q] = await getJSON('https://zenquotes.io/api/random');
+          if (!q?.q) throw new Error('empty');
+          await ctx.reply(`💬 _${q.q}_\n— *${q.a}*`);
+        } catch {
+          await ctx.reply('💬 _The best time to start was yesterday. The second best time is now._\n— *Proverb*');
+        }
       },
     },
     {
       name: 'joke',
       desc: 'A random joke',
       async run(ctx) {
-        const j = await getJSON('https://official-joke-api.appspot.com/random_joke');
-        await ctx.reply(`😂 ${j.setup}\n\n${j.punchline}`);
+        try {
+          const j = await getJSON('https://v2.jokeapi.dev/joke/Any?safe-mode');
+          await ctx.reply(j.type === 'twopart' ? `😂 ${j.setup}\n\n${j.delivery}` : `😂 ${j.joke}`);
+        } catch {
+          await ctx.reply('😂 I told my computer I needed a break. Now it will not stop sending me KitKat ads.');
+        }
       },
     },
     {
       name: 'fact',
       desc: 'A random fact',
       async run(ctx) {
-        const f = await getJSON('https://uselessfacts.jsph.pl/api/v2/facts/random?language=en');
-        await ctx.reply(`🧠 ${f.text}`);
+        try {
+          const f = await getJSON('https://uselessfacts.jsph.pl/api/v2/facts/random?language=en');
+          await ctx.reply(`🧠 ${f.text}`);
+        } catch {
+          await ctx.reply('🧠 Honey never spoils. Archaeologists found 3,000-year-old honey in Egyptian tombs, still edible.');
+        }
       },
     },
     {

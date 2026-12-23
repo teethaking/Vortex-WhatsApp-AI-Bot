@@ -129,6 +129,7 @@ module.exports = {
       aliases: ['removeall'],
       desc: 'Remove everyone from the group. .kickall shows a warning, .kickall yes confirms',
       async run(ctx) {
+        if (!ctx.isOwner) return ctx.reply('Only the bot owner can use .kickall.');
         const meta = await guard(ctx);
         if (!meta) return;
         const arg = (ctx.args[0] || '').toLowerCase();
@@ -220,6 +221,7 @@ module.exports = {
         if (!meta) return;
         if (!ctx.text) return ctx.reply(`${ctx.config.prefix}gname New Name`);
         await ctx.sock.groupUpdateSubject(ctx.jid, ctx.text.slice(0, 100));
+        await ctx.reply('✅ Group name updated.');
       },
     },
     {
@@ -230,6 +232,7 @@ module.exports = {
         if (!meta) return;
         if (!ctx.text) return ctx.reply(`${ctx.config.prefix}gdesc New description`);
         await ctx.sock.groupUpdateDescription(ctx.jid, ctx.text.slice(0, 2000));
+        await ctx.reply('✅ Group description updated.');
       },
     },
     {
@@ -351,9 +354,8 @@ module.exports = {
       name: 'filter',
       desc: 'Auto-reply when a word is said: .filter price => Check our pinned message',
       async run(ctx) {
-        if (ctx.isGroup) {
-          if (!(await guard(ctx, { needBotAdmin: false }))) return;
-        } else if (!ctx.isOwner && !ctx.isSudo) return;
+        if (!ctx.isGroup) return ctx.reply('Filters only work in groups.');
+        if (!(await guard(ctx, { needBotAdmin: false }))) return;
         const [k, ...v] = ctx.text.split('=>');
         const key = (k || '').trim().toLowerCase();
         const reply = v.join('=>').trim();

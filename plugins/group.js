@@ -49,6 +49,7 @@ module.exports = {
           done.push(p.id);
           if (targets.length > 1) await sleep(1200);
         }
+        if (!done.length) await ctx.reply('Nobody was removed — they may not be in this group, or they are protected.');
         if (done.length) {
           await ctx.sock.sendMessage(
             ctx.jid,
@@ -124,6 +125,7 @@ module.exports = {
           done.push(p.id);
           await sleep(1200);
         }
+        if (!done.length) await ctx.reply('Nobody was removed — they may not be in this group, or they are protected.');
         if (done.length) {
           await ctx.sock.sendMessage(
             ctx.jid,

@@ -8,12 +8,12 @@ const ri = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 const fmt = (n) => Number(n || 0).toLocaleString('en-US');
 
 async function getJSON(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'user-agent': 'VortexBot/1.0' } });
+  const res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'user-agent': 'VortexBot/1.0', accept: 'application/vnd.api+json, application/json' } });
   if (!res.ok) throw new Error(`service answered ${res.status}`);
   return res.json();
 }
 async function getBuffer(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'user-agent': 'VortexBot/1.0' } });
+  const res = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'user-agent': 'VortexBot/1.0', accept: 'application/vnd.api+json, application/json' } });
   if (!res.ok) throw new Error(`service answered ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
 }
@@ -41,7 +41,7 @@ const JOBS = ['delivered packages', 'fixed a generator', 'sold gala at the junct
 
 const economyCmds = [
   { name: 'bal', aliases: ['balance', 'wallet'], cat: 'Economy', public: true, desc: 'Your Vortex coins: .bal (or reply/@mention for theirs)',
-    async run(ctx) { const [t] = getTargets(ctx); const [id, a] = acct(ctx, t); await ctx.reply(`💰 *${a.name || id}*\n👛 Wallet: ${fmt(a.wallet)} coins\n🏦 Bank: ${fmt(a.bank)} coins\n📊 Net: ${fmt(a.wallet + a.bank)}`); } },
+    async run(ctx) { const [t] = getTargets(ctx); if (t && num(t) !== num(ctx.player.jid)) { const id = num(t); const a = (store.db.economy || {})[id]; if (!a) return ctx.reply('They have no Vortex coins yet.'); return ctx.reply(`💰 *${a.name || id}*\n👛 Wallet: ${fmt(a.wallet)} coins\n🏦 Bank: ${fmt(a.bank)} coins\n📊 Net: ${fmt(a.wallet + a.bank)}`); } const [id, a] = acct(ctx); await ctx.reply(`💰 *${a.name || id}*\n👛 Wallet: ${fmt(a.wallet)} coins\n🏦 Bank: ${fmt(a.bank)} coins\n📊 Net: ${fmt(a.wallet + a.bank)}`); } },
   { name: 'daily', cat: 'Economy', public: true, desc: 'Claim daily coins (streak bonus)',
     async run(ctx) { const [, a] = acct(ctx); const now = Date.now(); const left = 20 * 3600e3 - (now - a.lastDaily);
       if (left > 0) return ctx.reply(`⏳ Daily already claimed. Come back in ${Math.ceil(left / 3600e3)}h.`);
@@ -60,8 +60,9 @@ const economyCmds = [
       const left = 2 * 3600e3 - (now - me.lastRob);
       if (left > 0) return ctx.reply(`⏳ Lay low for ${Math.ceil(left / 60e3)}m.`);
       me.lastRob = now;
-      if ((vic.inv || []).includes('shield')) { vic.inv = vic.inv.filter((x) => x !== 'shield'); store.save(); return ctx.reply('🛡️ Their Rob Shield blocked you! Shield used up.'); }
       if (vic.wallet < 100) { store.save(); return ctx.reply('They are broke, nothing to rob 😭'); }
+      const si = (vic.inv || []).indexOf('shield');
+      if (si >= 0) { vic.inv.splice(si, 1); store.save(); return ctx.reply('🛡️ Their Rob Shield blocked you! One shield used up.'); }
       if (Math.random() < 0.45) { const amt = Math.min(vic.wallet, ri(50, Math.max(60, Math.floor(vic.wallet * 0.3)))); vic.wallet -= amt; me.wallet += amt; store.save(); return ctx.reply(`🦹 You robbed *${fmt(amt)}* coins! 👛 ${fmt(me.wallet)}`); }
       const fine = Math.min(me.wallet, ri(100, 400)); me.wallet -= fine; store.save();
       await ctx.reply(`🚓 Caught! You paid a *${fmt(fine)}* coin fine. 👛 ${fmt(me.wallet)}`); } },
@@ -81,16 +82,17 @@ const economyCmds = [
       a.wallet += win ? bet : -bet; store.save();
       await ctx.reply(`🪙 *${got}!* ${win ? `🎉 +${fmt(bet)}` : `💸 -${fmt(bet)}`}\n👛 Wallet: ${fmt(a.wallet)}`); } },
   { name: 'dep', aliases: ['deposit'], cat: 'Economy', public: true, desc: 'Bank your coins: .dep 500 | .dep all',
-    async run(ctx) { const [, a] = acct(ctx); const amt = ctx.args[0] === 'all' ? a.wallet : Math.floor(Number(ctx.args[0]));
+    async run(ctx) { const [, a] = acct(ctx); const amt = (ctx.args[0] || '').toLowerCase() === 'all' ? a.wallet : Math.floor(Number(ctx.args[0]));
       if (!amt || amt <= 0 || amt > a.wallet) return ctx.reply(`.dep amount (wallet ${fmt(a.wallet)})`);
       a.wallet -= amt; a.bank += amt; store.save(); await ctx.reply(`🏦 Deposited ${fmt(amt)}. Bank: ${fmt(a.bank)} · Wallet: ${fmt(a.wallet)}`); } },
   { name: 'with', aliases: ['withdraw'], cat: 'Economy', public: true, desc: 'Withdraw from bank: .with 500 | .with all',
-    async run(ctx) { const [, a] = acct(ctx); const amt = ctx.args[0] === 'all' ? a.bank : Math.floor(Number(ctx.args[0]));
+    async run(ctx) { const [, a] = acct(ctx); const amt = (ctx.args[0] || '').toLowerCase() === 'all' ? a.bank : Math.floor(Number(ctx.args[0]));
       if (!amt || amt <= 0 || amt > a.bank) return ctx.reply(`.with amount (bank ${fmt(a.bank)})`);
       a.bank -= amt; a.wallet += amt; store.save(); await ctx.reply(`👛 Withdrew ${fmt(amt)}. Wallet: ${fmt(a.wallet)} · Bank: ${fmt(a.bank)}`); } },
   { name: 'give', aliases: ['pay', 'transfer'], cat: 'Economy', public: true, desc: 'Send coins: .give @user 200',
-    async run(ctx) { const [t] = getTargets(ctx); const amt = Math.floor(Number(ctx.args.find((x) => /^\d+$/.test(x))));
+    async run(ctx) { const [t] = getTargets(ctx); const nums = ctx.args.filter((x) => /^\d+$/.test(x)); const amt = Math.floor(Number(nums[nums.length - 1]));
       if (!t || !amt) return ctx.reply('.give @user 200');
+      if (num(t) === num(ctx.player.jid)) return ctx.reply('You cannot give coins to yourself 😂');
       const [, me] = acct(ctx); const [, them] = acct(ctx, t);
       if (amt <= 0 || amt > me.wallet) return ctx.reply(`You have ${fmt(me.wallet)} in wallet.`);
       me.wallet -= amt; them.wallet += amt; store.save();
@@ -171,7 +173,8 @@ const gameCmds = [
     async run(ctx) { const key = `${ctx.jid}:${num(ctx.player.jid)}`; const arg = (ctx.args[0] || '').toLowerCase();
       if (arg === 'reset' || arg === 'end') { tttGames.delete(key); return ctx.reply('🛑 Tic-tac-toe reset.'); }
       let b = tttGames.get(key);
-      if (!b || !/^[1-9]$/.test(arg)) { b = Array(9).fill(null); tttGames.set(key, b); return ctx.reply(`❌ You are X. Pick a square:\n\n${boardText(b)}\n\n${ctx.config.prefix}ttt <1-9>`); }
+      if (b && arg && !/^[1-9]$/.test(arg)) return ctx.reply(`Pick a square 1-9, or ${ctx.config.prefix}ttt reset:\n\n${boardText(b)}`);
+      if (!b) { b = Array(9).fill(null); tttGames.set(key, b); return ctx.reply(`❌ You are X. Pick a square:\n\n${boardText(b)}\n\n${ctx.config.prefix}ttt <1-9>`); }
       const i = Number(arg) - 1; if (b[i]) return ctx.reply(`Taken.\n\n${boardText(b)}`);
       b[i] = '❌'; let w = winner(b);
       if (!w) { b[botMove(b)] = '⭕'; w = winner(b); }
@@ -193,33 +196,34 @@ const searchCmds = [
     async run(ctx) { const [q, who] = pick(ANIME_QUOTES); await ctx.reply(`🌸 _${q}_\n— *${who}*`); } },
   { name: 'anime', cat: 'Anime', public: true, desc: 'Search anime: .anime naruto',
     async run(ctx) { if (!ctx.text) return ctx.reply('.anime naruto');
-      const d = await getJSON(`https://api.jikan.moe/v4/anime?limit=1&q=${encodeURIComponent(ctx.text)}`); const a = d.data?.[0];
+      const d = await getJSON(`https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(ctx.text)}&page[limit]=1`); const a = d.data?.[0]?.attributes;
       if (!a) return ctx.reply('No anime found.');
-      const cap = `🌸 *${a.title}* (${a.year || '?'})\n⭐ ${a.score || '-'} · ${a.episodes || '?'} eps · ${a.status}\n\n${(a.synopsis || '').slice(0, 600)}\n\n${a.url}`;
-      try { await ctx.sock.sendMessage(ctx.jid, { image: await getBuffer(a.images.jpg.image_url), caption: cap }, { quoted: ctx.msg }); } catch { await ctx.reply(cap); } } },
+      const cap = `🌸 *${a.canonicalTitle}* (${(a.startDate || '?').slice(0, 4)})\n⭐ ${a.averageRating || '-'} · ${a.episodeCount || '?'} eps · ${a.status}\n\n${(a.synopsis || '').slice(0, 600)}\n\nhttps://kitsu.io/anime/${a.slug}`;
+      try { await ctx.sock.sendMessage(ctx.jid, { image: await getBuffer(a.posterImage?.medium || a.posterImage?.original), caption: cap }, { quoted: ctx.msg }); } catch { await ctx.reply(cap); } } },
   { name: 'manga', cat: 'Anime', public: true, desc: 'Search manga: .manga berserk',
     async run(ctx) { if (!ctx.text) return ctx.reply('.manga berserk');
-      const d = await getJSON(`https://api.jikan.moe/v4/manga?limit=1&q=${encodeURIComponent(ctx.text)}`); const a = d.data?.[0];
+      const d = await getJSON(`https://kitsu.io/api/edge/manga?filter[text]=${encodeURIComponent(ctx.text)}&page[limit]=1`); const a = d.data?.[0]?.attributes;
       if (!a) return ctx.reply('No manga found.');
-      await ctx.reply(`📖 *${a.title}*\n⭐ ${a.score || '-'} · ${a.chapters || '?'} chapters · ${a.status}\n\n${(a.synopsis || '').slice(0, 600)}\n\n${a.url}`); } },
+      await ctx.reply(`📖 *${a.canonicalTitle}*\n⭐ ${a.averageRating || '-'} · ${a.chapterCount || '?'} chapters · ${a.status}\n\n${(a.synopsis || '').slice(0, 600)}\n\nhttps://kitsu.io/manga/${a.slug}`); } },
   { name: 'animerec', aliases: ['animerecommend'], cat: 'Anime', public: true, desc: 'Top anime recommendation',
-    async run(ctx) { const d = await getJSON('https://api.jikan.moe/v4/top/anime?limit=25'); const a = pick(d.data || []);
-      if (!a) return ctx.reply('Try again later.'); await ctx.reply(`🌸 Try *${a.title}* ⭐${a.score}\n${(a.synopsis || '').slice(0, 400)}\n${a.url}`); } },
+    async run(ctx) { const d = await getJSON('https://kitsu.io/api/edge/anime?sort=-averageRating&page[limit]=20'); const a = pick(d.data || [])?.attributes;
+      if (!a) return ctx.reply('Try again later.'); await ctx.reply(`🌸 Try *${a.canonicalTitle}* ⭐${a.averageRating || '-'}\n${(a.synopsis || '').slice(0, 400)}\nhttps://kitsu.io/anime/${a.slug}`); } },
   { name: 'bible', cat: 'Search', public: true, desc: 'Bible verse: .bible john 3:16 (blank = random-ish John 3:16)',
     async run(ctx) { const ref = ctx.text || pick(['john 3:16', 'psalms 23:1', 'proverbs 3:5', 'philippians 4:13', 'isaiah 41:10']);
-      const d = await getJSON(`https://bible-api.com/${encodeURIComponent(ref)}`);
-      await ctx.reply(`✝️ *${d.reference}*\n\n${(d.text || '').trim()}`); } },
+      let d; try { d = await getJSON(`https://bible-api.com/${encodeURIComponent(ref)}`); } catch { return ctx.reply('Verse not found. Try .bible john 3:16'); }
+      await ctx.reply(`✝️ *${d.reference}*\n\n${(d.text || '').trim().slice(0, 3000)}`); } },
   { name: 'quran', cat: 'Search', public: true, desc: 'Quran verse: .quran 2:255 (blank = random)',
     async run(ctx) { const ref = ctx.args[0] && /^\d+:\d+$/.test(ctx.args[0]) ? ctx.args[0] : null;
       const url = ref ? `https://api.alquran.cloud/v1/ayah/${ref}/en.asad` : `https://api.alquran.cloud/v1/ayah/${ri(1, 6236)}/en.asad`;
-      const d = await getJSON(url); const a = d.data;
+      let d; try { d = await getJSON(url); } catch { return ctx.reply('Verse not found. Try .quran 2:255'); } const a = d.data;
       await ctx.reply(`☪️ *${a.surah.englishName} ${a.surah.number}:${a.numberInSurah}*\n\n${a.text}`); } },
   { name: 'currency', aliases: ['forex', 'convert'], cat: 'Tools', public: true, desc: 'Convert money: .currency 100 usd ngn',
     async run(ctx) { const amt = Number(ctx.args[0]); const from = (ctx.args[1] || 'usd').toUpperCase(); const to = (ctx.args[2] || 'ngn').toUpperCase();
       if (!amt) return ctx.reply('.currency 100 usd ngn');
-      const d = await getJSON(`https://api.frankfurter.app/latest?amount=${amt}&from=${from}&to=${to}`);
-      if (!d.rates?.[to]) return ctx.reply(`Cannot convert ${from} to ${to} (supported: USD, EUR, GBP, NGN may vary). Try usd/eur/gbp.`);
-      await ctx.reply(`💱 ${fmt(amt)} ${from} = *${fmt(d.rates[to])} ${to}* (${d.date})`); } },
+      const d = await getJSON(`https://open.er-api.com/v6/latest/${from}`);
+      const rate = d.rates?.[to];
+      if (!rate) return ctx.reply(`Cannot convert ${from} to ${to}. Check the currency codes (e.g. usd, eur, gbp, ngn).`);
+      await ctx.reply(`💱 ${fmt(amt)} ${from} = *${fmt(Math.round(amt * rate * 100) / 100)} ${to}*\n1 ${from} = ${rate} ${to}`); } },
   { name: 'book', cat: 'Search', public: true, desc: 'Search a book: .book atomic habits',
     async run(ctx) { if (!ctx.text) return ctx.reply('.book title');
       const d = await getJSON(`https://openlibrary.org/search.json?limit=1&q=${encodeURIComponent(ctx.text)}`); const b = d.docs?.[0];
@@ -227,26 +231,27 @@ const searchCmds = [
       await ctx.reply(`📚 *${b.title}*\n✍️ ${(b.author_name || []).join(', ')}\n📅 ${b.first_publish_year || '?'}\n🔗 https://openlibrary.org${b.key}`); } },
   { name: 'npm', cat: 'Search', public: true, desc: 'npm package: .npm express',
     async run(ctx) { if (!ctx.args[0]) return ctx.reply('.npm package');
-      const d = await getJSON(`https://registry.npmjs.org/${encodeURIComponent(ctx.args[0])}`);
-      await ctx.reply(`📦 *${d.name}* v${d['dist-tags']?.latest}\n${d.description || ''}\n🔗 https://www.npmjs.com/package/${d.name}`); } },
+      let d; try { d = await getJSON(`https://registry.npmjs.org/${encodeURIComponent(ctx.args[0])}/latest`); } catch { return ctx.reply('Package not found on npm.'); }
+      await ctx.reply(`📦 *${d.name}* v${d.version}\n${d.description || ''}\n🔗 https://www.npmjs.com/package/${d.name}`); } },
   { name: 'genusername', aliases: ['usernamegen'], cat: 'Tools', public: true, desc: 'Generate usernames: .genusername tee',
     async run(ctx) { const base = (ctx.args[0] || 'vortex').replace(/\W/g, '').toLowerCase();
       const out = Array.from({ length: 8 }, () => `${pick(['x', 'its', 'the', 'mr', ''])}${base}${pick(['_', '.', ''])}${ri(1, 999)}${pick(['', 'x', 'ng', 'ofc'])}`);
       await ctx.reply(`👤 *Usernames*\n${out.join('\n')}`); } },
   { name: 'standings', aliases: ['table'], cat: 'Sports', public: true, desc: 'League table: .standings epl | laliga | seriea | bundesliga | ligue1',
     async run(ctx) { const [id, label] = LEAGUES[(ctx.args[0] || 'epl').toLowerCase()] || LEAGUES.epl;
-      const d = await getJSON(`https://www.thesportsdb.com/api/v1/json/3/lookuptable.php?l=${id}`);
+      const d = await getJSON(`https://www.thesportsdb.com/api/v1/json/123/lookuptable.php?l=${id}`);
       const rows = (d.table || []).slice(0, 10); if (!rows.length) return ctx.reply('Table unavailable right now.');
-      await ctx.reply(`⚽ *${label}*\n\n${rows.map((r) => `${r.intRank}. ${r.strTeam} — ${r.intPoints}pts (${r.intPlayed} played)`).join('\n')}`); } },
+      await ctx.reply(`⚽ *${label}* (top ${rows.length})\n\n${rows.map((r) => `${r.intRank}. ${r.strTeam} — ${r.intPoints}pts (${r.intPlayed} played)`).join('\n')}`); } },
   { name: 'matches', aliases: ['fixtures'], cat: 'Sports', public: true, desc: 'Upcoming matches: .matches epl',
     async run(ctx) { const [id, label] = LEAGUES[(ctx.args[0] || 'epl').toLowerCase()] || LEAGUES.epl;
-      const d = await getJSON(`https://www.thesportsdb.com/api/v1/json/3/eventsnextleague.php?id=${id}`);
+      const d = await getJSON(`https://www.thesportsdb.com/api/v1/json/123/eventsnextleague.php?id=${id}`);
       const rows = (d.events || []).slice(0, 8); if (!rows.length) return ctx.reply('No upcoming matches found.');
       await ctx.reply(`⚽ *${label} upcoming*\n\n${rows.map((e) => `${e.dateEvent} · ${e.strEvent}`).join('\n')}`); } },
   { name: 'getgrouppp', aliases: ['grouppp', 'gpp'], cat: 'Group', public: true, desc: 'Get this group\'s profile picture',
     async run(ctx) { if (!ctx.isGroup) return ctx.reply('Use this in a group.');
       let url; try { url = await ctx.sock.profilePictureUrl(ctx.jid, 'image'); } catch { return ctx.reply('No group picture, or privacy settings hide it.'); }
-      await ctx.sock.sendMessage(ctx.jid, { image: await getBuffer(url), caption: '🖼️ Group profile picture' }, { quoted: ctx.msg }); } },
+      if (!url) return ctx.reply('No group picture, or privacy settings hide it.');
+      try { await ctx.sock.sendMessage(ctx.jid, { image: await getBuffer(url), caption: '🖼️ Group profile picture' }, { quoted: ctx.msg }); } catch { await ctx.reply('Could not fetch the group picture right now.'); } } },
 ];
 
 module.exports = { commands: [...economyCmds, ...funCmds, ...gameCmds, ...searchCmds] };
