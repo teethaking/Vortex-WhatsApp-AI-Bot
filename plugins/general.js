@@ -29,7 +29,7 @@ const SECTIONS = [
   { name: 'Search', icon: '🔎', cats: ['Search'] },
   { name: 'Voice', icon: '🗣️', cats: ['Tts'] },
   { name: 'AI', icon: '🤖', cats: ['AI'] },
-  { name: 'Group', icon: '👥', cats: ['Group'] },
+  { name: 'Group', icon: '👥', cats: ['Group', 'Groupmgmt', 'Groupextras'] },
   { name: 'Media', icon: '🎛️', cats: ['Media'] },
   { name: 'Tools', icon: '🧰', cats: ['Tools'] },
   { name: 'Privacy', icon: '🔐', cats: ['Viewonce', 'Privacy'] },
@@ -37,12 +37,11 @@ const SECTIONS = [
   { name: 'Owner', icon: '👑', cats: ['Owner'] },
 ];
 
-const SMALL = Object.fromEntries(
-  [...'abcdefghijklmnopqrstuvwxyz'].map((c, i) => [c, [...'ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ'][i]])
-);
-const sc = (s) => String(s).toLowerCase().replace(/[a-z]/g, (c) => SMALL[c]);
-
-const END = '╰━━━━━━━━━━━━━━━⊷';
+// Vortex menu style: spiral/orbit motif, dotted stat rows, two-column command
+// grid inside rounded section cards. Deliberately its own look.
+const RULE = '━━━━━━━━━━━━━━━━━━';
+const CARD_END = '╰────────────────╯';
+const cardTop = (icon, title) => `╭─⟡ ${icon} *${title}* ⟡─╮`;
 
 function greeting(tz) {
   const hour = Number(new Date().toLocaleString('en-GB', { timeZone: tz, hour: 'numeric', hour12: false })) % 24;
@@ -65,8 +64,8 @@ function buildSections(ctx) {
   return sections.filter((s) => s.cmds.length);
 }
 
-function header(ctx, total) {
-  const { botName, ownerName, prefix, timezone } = ctx.config;
+function header(ctx, total, speedMs) {
+  const { botName, ownerName, prefix, timezone, aiName } = ctx.config;
   const mode = store.db.mode || ctx.config.mode;
   const who = ctx.msg.pushName || 'there';
   const date = new Date().toLocaleString('en-GB', { timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -74,48 +73,60 @@ function header(ctx, total) {
   const mem = Math.round(process.memoryUsage().rss / 1024 / 1024);
   const totalMem = Math.round(require('os').totalmem() / 1024 / 1024);
   const ramPct = totalMem ? Math.min(100, Math.round((mem / totalMem) * 100)) : 0;
-  const ramBar = '█'.repeat(Math.round(ramPct / 10)) + '░'.repeat(10 - Math.round(ramPct / 10));
+  const filled = Math.round(ramPct / 10);
+  const ramBar = '▰'.repeat(filled) + '▱'.repeat(10 - filled);
   let version = '3.0.0';
   try { version = require('../package.json').version || version; } catch { /* keep default */ }
   const host = process.env.RAILWAY_ENVIRONMENT ? 'Railway' : process.env.SPACEIFY ? 'Spaceify' : 'Panel';
-  const row = (icon, label, value) => `┃ ${icon} ${sc(label)} : ${value}`;
+  const spaced = botName.length <= 10 ? botName.toUpperCase().split('').join(' ') : botName.toUpperCase();
+  const row = (icon, label, value) => `${icon} ${label} ┄ ${value}`;
 
   return [
-    `╭━━━〔 ⚡ *${sc(botName)}* ⚡ 〕━━━⊷`,
-    row('👤', 'user', who),
-    row('👑', 'owner', ownerName),
-    row('⌨️', 'prefix', `[ ${prefix} ]`),
-    row('🖥️', 'host', host),
-    row('🧩', 'plugins', total),
-    row('🌐', 'mode', sc(mode)),
-    row('🔖', 'version', version),
-    row('⏱️', 'uptime', uptime()),
-    row('💾', 'usage', `${mem} MB of ${totalMem >= 1024 ? `${(totalMem / 1024).toFixed(1)} GB` : `${totalMem} MB`}`),
-    row('🧠', 'ram', `[${ramBar}] ${ramPct}%`),
-    row('📅', 'date', date),
-    row('🕒', 'time', time),
-    END,
-    `> 👋 _${greeting(timezone)}, ${who}!_`,
+    '      ✦ · ✦ · ✦',
+    `   🌀 *${spaced}* ⚡`,
+    `  _${aiName} lives here_ 💜`,
+    '      ✦ · ✦ · ✦',
+    RULE,
+    row('👋', 'User', who),
+    row('👑', 'Owner', ownerName),
+    row('⌨️', 'Prefix', `[ ${prefix} ]`),
+    row('🖥️', 'Host', host),
+    row('🧩', 'Plugins', total),
+    row('🌐', 'Mode', mode),
+    row('🔖', 'Version', version),
+    row('⚡', 'Speed', `${(speedMs / 1000).toFixed(2)}s`),
+    row('⏱️', 'Uptime', uptime()),
+    row('💾', 'Usage', `${mem} MB of ${totalMem >= 1024 ? `${(totalMem / 1024).toFixed(1)} GB` : `${totalMem} MB`}`),
+    row('🧠', 'RAM', `${ramBar} ${ramPct}%`),
+    row('📅', 'Date', `${date} · ${time}`),
+    RULE,
+    `👋 _${greeting(timezone)}, ${who}!_`,
   ].join('\n');
 }
 
 function footer(ctx) {
   const p = ctx.config.prefix;
   return [
-    `╭━━〔 💡 *${sc('tips')}* 〕━━⊷`,
-    `┃ ${p}menu music  ➜ one category`,
-    `┃ ${p}menu play   ➜ one command`,
-    END,
-    `> ⚡ _${sc(ctx.config.botName)} · ᴘᴏᴡᴇʀᴇᴅ ʙʏ ${ctx.config.ownerName}_`,
+    cardTop('💡', 'TIPS'),
+    `➤ ${p}menu music — one category`,
+    `➤ ${p}menu play — one command`,
+    `➤ start with *${ctx.config.aiName}* to talk to the AI`,
+    CARD_END,
+    `🌀 _${ctx.config.botName} · spun up by ${ctx.config.ownerName}_`,
   ].join('\n');
 }
-
-const sectionTop = (s) => `╭━━〔 ${s.icon} *${sc(s.name)}* 〕━━⊷`;
 
 function mainList(ctx, sections) {
   const p = ctx.config.prefix;
   return sections
-    .map((s) => [sectionTop(s), ...s.cmds.map((c) => `┃ ◈ ${p}${c.name}`), END].join('\n'))
+    .map((s) => {
+      const cells = s.cmds.map((c) => `✦ ${p}${c.name}`);
+      const rows = [];
+      for (let i = 0; i < cells.length; i += 2) {
+        rows.push(cells[i + 1] ? cells[i].padEnd(19) + cells[i + 1] : cells[i]);
+      }
+      return [cardTop(s.icon, s.name.toUpperCase()), ...rows, CARD_END].join('\n');
+    })
     .join('\n\n');
 }
 
@@ -123,18 +134,18 @@ function sectionDetail(ctx, s) {
   const p = ctx.config.prefix;
   const rows = s.cmds.flatMap((c) => {
     const alias = (c.aliases || []).length ? ` _(${c.aliases.slice(0, 3).map((a) => p + a).join(', ')})_` : '';
-    return [`┃ ◈ *${p}${c.name}*${alias}`, `┃    ${c.desc}`, `┃`];
+    return [`✦ *${p}${c.name}*${alias}`, `   ${c.desc}`, ''];
   });
   rows.pop(); // no trailing empty line
-  return [sectionTop(s), ...rows, END].join('\n');
+  return [cardTop(s.icon, s.name.toUpperCase()), ...rows, CARD_END].join('\n');
 }
 
 function commandDetail(ctx, c) {
   const p = ctx.config.prefix;
-  const rows = [`┃ 📝 ${c.desc}`];
-  if ((c.aliases || []).length) rows.push(`┃ 🔁 ${sc('also')} : ${c.aliases.map((a) => p + a).join('  ')}`);
-  if (c.owner) rows.push(`┃ 👑 ${sc('owner only')}`);
-  return [`╭━━〔 ◈ *${p}${c.name}* 〕━━⊷`, ...rows, END].join('\n');
+  const rows = [`📝 ${c.desc}`];
+  if ((c.aliases || []).length) rows.push(`🔁 Also ┄ ${c.aliases.map((a) => p + a).join('  ')}`);
+  if (c.owner) rows.push('👑 Owner only');
+  return [cardTop('◉', `${p}${c.name}`), ...rows, CARD_END].join('\n');
 }
 
 module.exports = {
@@ -144,6 +155,7 @@ module.exports = {
       aliases: ['help', 'cmds', 'start'],
       desc: 'Show this menu. Use .menu <category> or .menu <command> for details',
       async run(ctx) {
+        const t0 = Date.now();
         const sections = buildSections(ctx);
         const total = sections.reduce((n, s) => n + s.cmds.length, 0);
         const arg = ctx.text.trim().toLowerCase().replace(ctx.config.prefix, '');
@@ -160,7 +172,7 @@ module.exports = {
           return ctx.reply(`❌ No category or command called *${arg}*.\nCategories: ${names}`);
         }
 
-        const head = header(ctx, total);
+        const head = header(ctx, total, Date.now() - t0);
         const list = `${mainList(ctx, sections)}\n\n${footer(ctx)}`;
 
         // Image captions are limited (~1000 chars), so with a menu image: image + header, then the list.
