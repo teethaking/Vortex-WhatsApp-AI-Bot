@@ -128,8 +128,14 @@ function contextInfoOf(ctx) {
  *   .ai on. The tag may come first: "@<bot> riri good".
  * - Conversation continuity: owner/sudo replying to/quoting one of Riri's
  *   messages triggers even without the name prefix, in groups and in
- *   DM/self-chat, and bypasses .ai on (Tee, 2026-12-23: replied "my balls" /
- *   "nothing you" to her message in self-chat and she stayed silent).
+ *   self-chat (or a DM with the bot itself), and bypasses .ai on (Tee,
+ *   2026-12-23: replied "my balls" / "nothing you" to her message in
+ *   self-chat and she stayed silent).
+ * - Continuity does NOT apply in a DM with another person: there only an
+ *   explicit "riri ..." prefix (or .ask) triggers. The bot runs on Tee's
+ *   number, so him replying to his own message in someone's DM looks like
+ *   replying to Riri - she must not interrupt that conversation (Tee,
+ *   2026-12-23 09:04 screenshot).
  * - Merely @mentioning Tee/the owner in a GC never triggers - not even from
  *   a sudo. (On Tee's own bot the bot runs on his number, so a bare @mention
  *   is indistinguishable from tagging Riri; that is exactly why a mention
@@ -148,12 +154,18 @@ function triggerDecision(ctx, text) {
   const nameText =
     privileged && taggedBot ? text.replace(/^\s*(?:@\d+[\s,:!.\-]*)+/, '') : text;
   const startsWithName = NAME_RE.test(nameText);
-  // Owner/sudo quoting Riri keeps the conversation going, name or not.
-  const continuity = privileged && repliedBot;
+  // Self-chat / DM with the bot itself: the chat jid is the bot/owner number.
+  const isSelfChat =
+    !ctx.isGroup &&
+    (bots.includes(num(ctx.jid)) || (!!config.ownerNumber && num(ctx.jid) === config.ownerNumber));
+  // Owner/sudo quoting Riri keeps the conversation going, name or not - but
+  // only in groups and self-chat, never in a DM with another person.
+  const continuity = privileged && repliedBot && (!!ctx.isGroup || isSelfChat);
   return {
     privileged,
     taggedBot,
     repliedBot,
+    isSelfChat,
     startsWithName,
     continuity,
     trigger: startsWithName || continuity,
@@ -393,7 +405,8 @@ module.exports = {
 
     // See triggerDecision. "riri ..." triggers; owner/sudo replying to Riri
     // (with or without the name) triggers and bypasses .ai on, in groups and
-    // DM/self-chat. A bare @mention of Tee/the owner (even by sudo), a
+    // self-chat - never by reply-continuity in a DM with another person.
+    // A bare @mention of Tee/the owner (even by sudo), a
     // non-privileged tag/reply without the name, my name later in the
     // sentence, or a legacy .aichat flag never triggers me.
     const decision = triggerDecision(ctx, text);

@@ -41,13 +41,15 @@ require('../lib/updates');
 
 // Riri trigger matrix (Tee 2026-12-23): riri+tag/reply to Riri by
 // owner/sudo triggers; owner/sudo replying to Riri without the name also
-// triggers (continuity, groups + DM/self-chat); bare @owner (even by sudo)
-// and non-privileged tag/reply without the name never do.
+// triggers (continuity, groups + self-chat only - never a DM with another
+// person); bare @owner (even by sudo) and non-privileged tag/reply without
+// the name never do.
 {
   const aiPlugin = require('../plugins/ai');
   const BOT = '2349067275925@s.whatsapp.net';
   const OWNER = '2349067275925@s.whatsapp.net'; // bot runs on Tee's number
-  const base = { isGroup: true, sock: { user: { id: BOT, lid: '111@lid' } }, content: {}, quoted: null };
+  const OTHER_DM = '2348000000001@s.whatsapp.net'; // DM with another person
+  const base = { isGroup: true, jid: '120363000000000000@g.us', sock: { user: { id: BOT, lid: '111@lid' } }, content: {}, quoted: null };
   const tag = (jid) => ({ content: { extendedTextMessage: { contextInfo: { mentionedJid: [jid] } } } });
   const replyTo = (participant) => ({ quoted: { participant, stanzaId: 'x1', message: { conversation: 'hi' } } });
   const cases = [
@@ -68,9 +70,13 @@ require('../lib/updates');
     // Continuity: owner/sudo reply to Riri, no name prefix.
     [{ isOwner: true, ...replyTo(BOT) }, 'nothing you', true, true],
     [{ isSudo: true, ...replyTo(BOT) }, 'my balls', true, true],
-    [{ isOwner: true, isGroup: false, fromMe: true, ...replyTo(BOT) }, 'nothing you', true, true], // self-chat
-    [{ isSudo: true, isGroup: false, ...replyTo(BOT) }, 'and then?', true, true], // DM
-    [{ isGroup: false, fromMe: false, ...replyTo(BOT) }, 'nothing you', false, false], // non-privileged DM reply
+    [{ isOwner: true, isGroup: false, jid: BOT, fromMe: true, ...replyTo(BOT) }, 'nothing you', true, true], // self-chat
+    [{ isSudo: true, isGroup: false, jid: BOT, ...replyTo(BOT) }, 'and then?', true, true], // DM with the bot itself
+    // DM with another person: no reply-continuity, even replying to own/Riri message.
+    [{ isOwner: true, isGroup: false, jid: OTHER_DM, fromMe: true, ...replyTo(BOT) }, 'first time but it didn\'t work', false, false],
+    [{ isSudo: true, isGroup: false, jid: OTHER_DM, ...replyTo(BOT) }, 'and then?', false, false],
+    [{ isOwner: true, isGroup: false, jid: OTHER_DM, fromMe: true }, 'riri what do you think', true, true], // explicit name still triggers
+    [{ isGroup: false, jid: OTHER_DM, fromMe: false, ...replyTo(BOT) }, 'nothing you', false, false], // non-privileged DM reply
   ];
   for (const [extra, text, trigger, bypass] of cases) {
     const d = aiPlugin._triggerDecision({ ...base, ...extra }, text);
@@ -82,12 +88,16 @@ require('../lib/updates');
   // Continuity prompt is the whole reply text, incl. self-chat (fromMe).
   assert.strictEqual(aiPlugin._addressedPrompt({ ...base, isOwner: true, ...replyTo(BOT) }, 'nothing you'), 'nothing you');
   assert.strictEqual(
-    aiPlugin._addressedPrompt({ ...base, isOwner: true, isGroup: false, fromMe: true, ...replyTo(BOT) }, 'my balls'),
+    aiPlugin._addressedPrompt({ ...base, isOwner: true, isGroup: false, jid: BOT, fromMe: true, ...replyTo(BOT) }, 'my balls'),
     'my balls'
   );
+  assert.strictEqual(
+    aiPlugin._addressedPrompt({ ...base, isOwner: true, isGroup: false, jid: OTHER_DM, fromMe: true, ...replyTo(BOT) }, 'first time'),
+    null
+  ); // other-person DM reply: silent, no interruption
   assert.strictEqual(aiPlugin._addressedPrompt({ ...base, ...replyTo(BOT) }, 'nothing you'), null); // non-privileged
   assert.strictEqual(
-    aiPlugin._addressedPrompt({ ...base, isOwner: true, isGroup: false, fromMe: true }, 'note to self'),
+    aiPlugin._addressedPrompt({ ...base, isOwner: true, isGroup: false, jid: BOT, fromMe: true }, 'note to self'),
     null
   ); // self-chat, no reply, no name: silent
 }
