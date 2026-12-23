@@ -38,5 +38,41 @@ require('../lib/sticker');
 require('../lib/music');
 require('../lib/updates');
 
+
+// Riri group trigger matrix (Tee 2026-12-23): riri+tag/reply to Riri by
+// owner/sudo triggers; bare @owner (even by sudo) and non-privileged
+// tag/reply without the name never do.
+{
+  const aiPlugin = require('../plugins/ai');
+  const BOT = '2349067275925@s.whatsapp.net';
+  const OWNER = '2349067275925@s.whatsapp.net'; // bot runs on Tee's number
+  const base = { isGroup: true, sock: { user: { id: BOT, lid: '111@lid' } }, content: {}, quoted: null };
+  const tag = (jid) => ({ content: { extendedTextMessage: { contextInfo: { mentionedJid: [jid] } } } });
+  const replyTo = (participant) => ({ quoted: { participant, stanzaId: 'x1', message: { conversation: 'hi' } } });
+  const cases = [
+    // [ctx extras, text, trigger, bypassAiOn]
+    [{ isOwner: true, ...tag(BOT) }, 'riri good @2349067275925', true, true],
+    [{ isOwner: true, ...tag(BOT) }, '@2349067275925 riri good', true, true],
+    [{ isSudo: true, ...replyTo(BOT) }, 'riri good', true, true],
+    [{ isSudo: true, ...tag(BOT) }, 'riri good', true, true],
+    [{ isOwner: true }, 'riri wassup', true, true],
+    [{ isSudo: true, ...tag(OWNER) }, '@2349067275925 come here', false, false],
+    [{ isSudo: true, ...tag(OWNER) }, 'good @2349067275925', false, false],
+    [{}, 'riri hello', true, false], // anyone by name, still needs .ai on
+    [{ ...tag(BOT) }, '@2349067275925 hello', false, false],
+    [{ ...replyTo(BOT) }, 'good', false, false],
+    [{ ...tag(OWNER) }, 'hello @2349067275925', false, false],
+    [{ isSudo: true, ...replyTo('2348000000000@s.whatsapp.net') }, 'good', false, false],
+    [{ isOwner: true }, 'hello riri', false, false],
+  ];
+  for (const [extra, text, trigger, bypass] of cases) {
+    const d = aiPlugin._triggerDecision({ ...base, ...extra }, text);
+    assert.strictEqual(d.trigger, trigger, `trigger ${JSON.stringify(text)} ${JSON.stringify(extra)}`);
+    assert.strictEqual(d.bypassAiOn, bypass, `bypass ${JSON.stringify(text)}`);
+  }
+  assert.strictEqual(aiPlugin._addressedPrompt({ ...base, isOwner: true, ...tag(BOT) }, 'riri good @2349067275925'), 'good');
+  assert.strictEqual(aiPlugin._addressedPrompt({ ...base, isSudo: true, ...tag(OWNER) }, '@2349067275925 come'), null);
+}
+
 console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
 process.exit(0);
