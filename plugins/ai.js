@@ -126,6 +126,10 @@ function contextInfoOf(ctx) {
  * - Owner/sudo saying "riri ..." AND tagging Riri (the bot account) or
  *   replying to/quoting one of Riri's messages also triggers, and bypasses
  *   .ai on. The tag may come first: "@<bot> riri good".
+ * - Conversation continuity: owner/sudo replying to/quoting one of Riri's
+ *   messages triggers even without the name prefix, in groups and in
+ *   DM/self-chat, and bypasses .ai on (Tee, 2026-12-23: replied "my balls" /
+ *   "nothing you" to her message in self-chat and she stayed silent).
  * - Merely @mentioning Tee/the owner in a GC never triggers - not even from
  *   a sudo. (On Tee's own bot the bot runs on his number, so a bare @mention
  *   is indistinguishable from tagging Riri; that is exactly why a mention
@@ -144,14 +148,17 @@ function triggerDecision(ctx, text) {
   const nameText =
     privileged && taggedBot ? text.replace(/^\s*(?:@\d+[\s,:!.\-]*)+/, '') : text;
   const startsWithName = NAME_RE.test(nameText);
+  // Owner/sudo quoting Riri keeps the conversation going, name or not.
+  const continuity = privileged && repliedBot;
   return {
     privileged,
     taggedBot,
     repliedBot,
     startsWithName,
-    trigger: startsWithName,
-    // Owner/sudo calling by name (incl. riri + tag/reply to Riri) needs no .ai on.
-    bypassAiOn: privileged && startsWithName,
+    continuity,
+    trigger: startsWithName || continuity,
+    // Owner/sudo calling by name, or replying to Riri, needs no .ai on.
+    bypassAiOn: privileged && (startsWithName || continuity),
     nameText,
   };
 }
@@ -163,6 +170,7 @@ function addressedPrompt(ctx, text) {
     const rest = d.nameText.replace(NAME_RE, '').replace(/@\d+/g, ' ').replace(/\s+/g, ' ').trim();
     return rest || 'hi';
   }
+  if (d.continuity) return text; // owner/sudo replying to Riri: whole message is the prompt
   if (!ctx.isGroup && !ctx.fromMe) return text; // private chats: answer everything
   return null;
 }
@@ -383,11 +391,11 @@ module.exports = {
     const text = getText(ctx.msg.message).trim();
     if (!text || text.startsWith(ctx.config.prefix)) return;
 
-    // Groups: see triggerDecision. "riri ..." triggers; owner/sudo
-    // "riri ..." + tagging/replying to Riri triggers and bypasses .ai on.
-    // A bare @mention of Tee/the owner (even by sudo), a tag/reply without
-    // the name, my name later in the sentence, or a legacy .aichat flag
-    // never triggers me.
+    // See triggerDecision. "riri ..." triggers; owner/sudo replying to Riri
+    // (with or without the name) triggers and bypasses .ai on, in groups and
+    // DM/self-chat. A bare @mention of Tee/the owner (even by sudo), a
+    // non-privileged tag/reply without the name, my name later in the
+    // sentence, or a legacy .aichat flag never triggers me.
     const decision = triggerDecision(ctx, text);
     if (ctx.isGroup && !decision.trigger) return;
     if (!decision.bypassAiOn && !store.db.aiChats[ctx.jid]) return;
@@ -426,7 +434,7 @@ module.exports = {
           return ctx.reply(
             `${config.aiName} is on in this chat (${mode}). ` +
               (ctx.isGroup
-                ? `Start your message with "${config.aiName.toLowerCase()} ..." — tagging the owner or replying alone will not trigger me. Owner/sudo can also say my name while tagging or replying to me.`
+                ? `Start your message with "${config.aiName.toLowerCase()} ..." — tagging the owner will not trigger me. Owner/sudo can also just reply to one of my messages to keep talking.`
                 : `I will answer every message here.`) +
               `\nPeople who are not the owner or sudo need ${config.ownerName}'s permission before I download or send anything.` +
               warn
@@ -469,7 +477,7 @@ module.exports = {
     {
       name: 'aichat',
       cat: 'AI',
-      desc: 'Auto-AI chat is disabled: in groups I only reply to messages starting with my name; owner/sudo riri + tag/reply to me also works, @owner alone never does (legacy .aichat flag is ignored)',
+      desc: 'Auto-AI chat is disabled: in groups I only reply to messages starting with my name, or owner/sudo replying to me; @owner alone never does (legacy .aichat flag is ignored)',
       async run(ctx) {
         if (ctx.isGroup) {
           const meta = await guard(ctx, { needBotAdmin: false });

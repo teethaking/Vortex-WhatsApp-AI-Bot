@@ -39,9 +39,10 @@ require('../lib/music');
 require('../lib/updates');
 
 
-// Riri group trigger matrix (Tee 2026-12-23): riri+tag/reply to Riri by
-// owner/sudo triggers; bare @owner (even by sudo) and non-privileged
-// tag/reply without the name never do.
+// Riri trigger matrix (Tee 2026-12-23): riri+tag/reply to Riri by
+// owner/sudo triggers; owner/sudo replying to Riri without the name also
+// triggers (continuity, groups + DM/self-chat); bare @owner (even by sudo)
+// and non-privileged tag/reply without the name never do.
 {
   const aiPlugin = require('../plugins/ai');
   const BOT = '2349067275925@s.whatsapp.net';
@@ -64,6 +65,12 @@ require('../lib/updates');
     [{ ...tag(OWNER) }, 'hello @2349067275925', false, false],
     [{ isSudo: true, ...replyTo('2348000000000@s.whatsapp.net') }, 'good', false, false],
     [{ isOwner: true }, 'hello riri', false, false],
+    // Continuity: owner/sudo reply to Riri, no name prefix.
+    [{ isOwner: true, ...replyTo(BOT) }, 'nothing you', true, true],
+    [{ isSudo: true, ...replyTo(BOT) }, 'my balls', true, true],
+    [{ isOwner: true, isGroup: false, fromMe: true, ...replyTo(BOT) }, 'nothing you', true, true], // self-chat
+    [{ isSudo: true, isGroup: false, ...replyTo(BOT) }, 'and then?', true, true], // DM
+    [{ isGroup: false, fromMe: false, ...replyTo(BOT) }, 'nothing you', false, false], // non-privileged DM reply
   ];
   for (const [extra, text, trigger, bypass] of cases) {
     const d = aiPlugin._triggerDecision({ ...base, ...extra }, text);
@@ -72,6 +79,17 @@ require('../lib/updates');
   }
   assert.strictEqual(aiPlugin._addressedPrompt({ ...base, isOwner: true, ...tag(BOT) }, 'riri good @2349067275925'), 'good');
   assert.strictEqual(aiPlugin._addressedPrompt({ ...base, isSudo: true, ...tag(OWNER) }, '@2349067275925 come'), null);
+  // Continuity prompt is the whole reply text, incl. self-chat (fromMe).
+  assert.strictEqual(aiPlugin._addressedPrompt({ ...base, isOwner: true, ...replyTo(BOT) }, 'nothing you'), 'nothing you');
+  assert.strictEqual(
+    aiPlugin._addressedPrompt({ ...base, isOwner: true, isGroup: false, fromMe: true, ...replyTo(BOT) }, 'my balls'),
+    'my balls'
+  );
+  assert.strictEqual(aiPlugin._addressedPrompt({ ...base, ...replyTo(BOT) }, 'nothing you'), null); // non-privileged
+  assert.strictEqual(
+    aiPlugin._addressedPrompt({ ...base, isOwner: true, isGroup: false, fromMe: true }, 'note to self'),
+    null
+  ); // self-chat, no reply, no name: silent
 }
 
 console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
