@@ -22,6 +22,11 @@ const SECTIONS = [
   { name: 'Downloader', icon: '📥', cats: ['Download'] },
   { name: 'Music', icon: '🎵', cats: ['Music'] },
   { name: 'Games', icon: '🎮', cats: ['Games'] },
+  { name: 'Economy', icon: '💰', cats: ['Economy'] },
+  { name: 'Fun', icon: '😂', cats: ['Fun'] },
+  { name: 'Anime', icon: '🌸', cats: ['Anime'] },
+  { name: 'Sports', icon: '⚽', cats: ['Sports'] },
+  { name: 'Search', icon: '🔎', cats: ['Search'] },
   { name: 'Voice', icon: '🗣️', cats: ['Tts'] },
   { name: 'AI', icon: '🤖', cats: ['AI'] },
   { name: 'Group', icon: '👥', cats: ['Group'] },
@@ -67,6 +72,12 @@ function header(ctx, total) {
   const date = new Date().toLocaleString('en-GB', { timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   const time = new Date().toLocaleString('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hour12: false });
   const mem = Math.round(process.memoryUsage().rss / 1024 / 1024);
+  const totalMem = Math.round(require('os').totalmem() / 1024 / 1024);
+  const ramPct = totalMem ? Math.min(100, Math.round((mem / totalMem) * 100)) : 0;
+  const ramBar = '█'.repeat(Math.round(ramPct / 10)) + '░'.repeat(10 - Math.round(ramPct / 10));
+  let version = '3.0.0';
+  try { version = require('../package.json').version || version; } catch { /* keep default */ }
+  const host = process.env.RAILWAY_ENVIRONMENT ? 'Railway' : process.env.SPACEIFY ? 'Spaceify' : 'Panel';
   const row = (icon, label, value) => `┃ ${icon} ${sc(label)} : ${value}`;
 
   return [
@@ -74,10 +85,13 @@ function header(ctx, total) {
     row('👤', 'user', who),
     row('👑', 'owner', ownerName),
     row('⌨️', 'prefix', `[ ${prefix} ]`),
+    row('🖥️', 'host', host),
+    row('🧩', 'plugins', total),
     row('🌐', 'mode', sc(mode)),
+    row('🔖', 'version', version),
     row('⏱️', 'uptime', uptime()),
-    row('💾', 'ram', `${mem} MB`),
-    row('🧩', 'commands', total),
+    row('💾', 'usage', `${mem} MB of ${totalMem >= 1024 ? `${(totalMem / 1024).toFixed(1)} GB` : `${totalMem} MB`}`),
+    row('🧠', 'ram', `[${ramBar}] ${ramPct}%`),
     row('📅', 'date', date),
     row('🕒', 'time', time),
     END,
