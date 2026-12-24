@@ -22,21 +22,58 @@ const missing = expected.filter((n) => !names.has(n));
 assert.deepStrictEqual(missing, [], `missing commands: ${missing.join(', ')}`);
 assert.deepStrictEqual(clashes, [], `command names used twice: ${clashes.join(', ')}`);
 
-// .dl fallback chain: expired cookies must not be the end of the road.
+// .play/.dl fallback chain (v3.0.2): default(+cookies) -> tv -> mweb ->
+// cookies+tv -> no-cookie default. android_vr (403 without a PO token) and
+// ios (no formats) are dead rungs and must stay out.
 const { attempts, isBlockError, explain } = require('../lib/ytdlp');
 const yt = attempts(['https://www.youtube.com/watch?v=dQw4w9WgXcQ']).map((a) => a.label);
-assert.ok(yt.includes('youtube:android_vr') && yt.includes('youtube:tv'), `youtube fallbacks missing: ${yt}`);
+assert.ok(yt.includes('youtube:tv') && yt.includes('youtube:mweb'), `youtube fallbacks missing: ${yt}`);
+assert.ok(!yt.some((l) => l.includes('android_vr') || l.includes(':ios')), `dead rungs back in chain: ${yt}`);
+assert.ok(yt.indexOf('youtube:tv') < yt.indexOf('youtube:mweb'), `tv must come before mweb: ${yt}`);
+if (yt.includes('no-cookies')) {
+  assert.strictEqual(yt[0], 'cookies', `cookies rung first: ${yt}`);
+  assert.ok(yt.includes('cookies+youtube:tv'), `cookies+tv rung missing: ${yt}`);
+  assert.strictEqual(yt[yt.length - 1], 'no-cookies', `no-cookie default last: ${yt}`);
+}
 const ig = attempts(['https://www.instagram.com/reel/abc/']).map((a) => a.label);
 assert.ok(ig.includes('instagram:mobile-ua'), `instagram fallback missing: ${ig}`);
 assert.ok(isBlockError(new Error("Sign in to confirm you're not a bot")), 'bot check should retry');
 assert.ok(isBlockError(new Error('HTTP Error 403: Forbidden')), '403 should retry');
+assert.ok(isBlockError(Object.assign(new Error('killed'), { killed: true })), 'rung timeout should retry');
 assert.ok(!isBlockError(new Error('Video unavailable')), 'unavailable must fail fast');
 assert.ok(!isBlockError(new Error('Private video')), 'private must fail fast');
 assert.match(explain(new Error('login required')), /blocking this server/);
 
 require('../lib/sticker');
-require('../lib/music');
 require('../lib/updates');
+
+// .play song cache (v3.0.2): keyed by video ID, LRU eviction over the cap.
+{
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const music = require('../lib/music');
+  assert.strictEqual(music.videoIdOf('https://www.youtube.com/watch?v=YyLcazUAdqc'), 'YyLcazUAdqc');
+  assert.strictEqual(music.videoIdOf('https://youtu.be/YyLcazUAdqc?t=3'), 'YyLcazUAdqc');
+  assert.strictEqual(music.videoIdOf('https://soundcloud.com/x/y'), null);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-songcache-'));
+  const src = path.join(dir, 'src.mp3');
+  fs.writeFileSync(src, Buffer.alloc(1024, 1));
+  music.cachePut('AAAAAAAAAAA', { title: 'Song A', uploader: 'U', file: src }, dir);
+  const hit = music.cacheGet('AAAAAAAAAAA', dir);
+  assert.ok(hit && hit.title === 'Song A' && fs.existsSync(hit.file), 'cache hit must return a copy');
+  fs.unlinkSync(hit.file);
+  assert.ok(fs.existsSync(path.join(dir, 'AAAAAAAAAAA.mp3')), 'deleting the copy must keep the cache');
+  assert.strictEqual(music.cacheGet('BBBBBBBBBBB', dir), null, 'cache miss must be null');
+  // LRU: B is older than A, cap fits only one -> B evicted, A kept.
+  music.cachePut('BBBBBBBBBBB', { title: 'Song B', uploader: 'U', file: src }, dir);
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(path.join(dir, 'BBBBBBBBBBB.mp3'), old, old);
+  music.evictCache(dir, 1024);
+  assert.ok(!fs.existsSync(path.join(dir, 'BBBBBBBBBBB.mp3')), 'oldest cache entry must evict first');
+  assert.ok(fs.existsSync(path.join(dir, 'AAAAAAAAAAA.mp3')), 'newest cache entry must survive');
+  fs.rmSync(dir, { recursive: true, force: true });
+}
 
 
 // Riri trigger matrix (Tee 2026-12-23): riri+tag/reply to Riri by
