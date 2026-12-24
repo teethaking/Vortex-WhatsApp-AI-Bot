@@ -84,7 +84,7 @@ async function runBotCommand(ctx, input) {
   if (!cmd) return `There is no command called "${name}".`;
   // Same permission rules as typing the command directly.
   const mode = store.db.mode || ctx.config.mode;
-  if (mode === 'private' && !ctx.isOwner && !ctx.isSudo && !cmd.public) {
+  if (mode === 'private' && !ctx.isOwner && !ctx.isSudo) {
     return 'That command is only for the bot owner and sudo users.';
   }
   if (cmd.owner && !ctx.isOwner) return 'That command is for the bot owner only.';

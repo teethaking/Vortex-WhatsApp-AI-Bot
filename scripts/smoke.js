@@ -171,12 +171,16 @@ require('../lib/updates');
     groupMetadata: async () => ({ subject: 'test', participants: [] }),
   };
   const G = '120363999999999999@g.us';
-  const mk = (id, text) => ({
-    key: { remoteJid: G, id, participant: '2348000000002@s.whatsapp.net', fromMe: false },
+  const mk = (id, text, key = {}) => ({
+    key: { remoteJid: G, id, participant: '2348000000002@s.whatsapp.net', fromMe: false, ...key },
     pushName: 'Tester',
     message: { conversation: text },
   });
 
+  // These one-reply cases are a non-sudo user, so they run in public mode.
+  // (Private mode silence for the same user is asserted below.)
+  const prevMode = store.db.mode;
+  store.db.mode = 'public';
   await handler.handle(sock, mk('dup1', '.roast'));
   await handler.handle(sock, mk('dup1', '.roast')); // WhatsApp redelivery
   assert.strictEqual(sentMsgs.length, 1, `.roast redelivered must reply once, got ${sentMsgs.length}`);
@@ -191,6 +195,51 @@ require('../lib/updates');
   }
   assert.strictEqual(sentMsgs.length, 2, `filter + Riri must be one reply, got ${sentMsgs.length - 1}`);
   assert.strictEqual(sentMsgs[1].content.text, 'filter says hi');
+
+  // Private mode (v3.0.3, Dec 24 leak): a non-owner/non-sudo user gets
+  // total silence - group commands (.mute/.kick used to slip through a
+  // group-command exemption and answer "make me a group admin first"),
+  // public:true commands, owner commands, filters and Riri, in groups
+  // and DMs. Owner and sudo still work; public mode above is unchanged.
+  store.db.mode = 'private';
+  store.db.groupCfg[G] = { filters: { hello: 'filter says hi' } };
+  store.db.aiChats[G] = true;
+  const STRANGER_DM = { remoteJid: '2348000000002@s.whatsapp.net', participant: undefined };
+  try {
+    for (const [id, text, key] of [
+      ['priv1', '.mute', {}],
+      ['priv2', '.kick', {}],
+      ['priv3', '.roast', {}], // public: true
+      ['priv4', '.mode', {}], // owner command: no "owner only" reply either
+      ['priv5', 'riri hello', {}], // filter + AI both stay silent
+      ['priv6', '.roast', STRANGER_DM],
+      ['priv7', 'riri hello', STRANGER_DM],
+      ['priv8', '.alive', STRANGER_DM],
+    ]) {
+      const before = sentMsgs.length;
+      await handler.handle(sock, mk(id, text, key));
+      assert.strictEqual(sentMsgs.length, before, `private mode must stay silent for stranger: ${text} (${id})`);
+    }
+
+    // Sudo still gets answers in private mode.
+    store.db.sudo.push('2348000000003');
+    try {
+      const before = sentMsgs.length;
+      await handler.handle(sock, mk('priv9', '.roast', { participant: '2348000000003@s.whatsapp.net' }));
+      assert.strictEqual(sentMsgs.length, before + 1, 'sudo must still work in private mode');
+    } finally {
+      store.db.sudo = store.db.sudo.filter((n) => n !== '2348000000003');
+    }
+
+    // Owner (own phone, fromMe) still gets answers in private mode.
+    const before = sentMsgs.length;
+    await handler.handle(sock, mk('priv10', '.roast', { participant: undefined, fromMe: true }));
+    assert.strictEqual(sentMsgs.length, before + 1, 'owner must still work in private mode');
+  } finally {
+    delete store.db.groupCfg[G];
+    delete store.db.aiChats[G];
+    store.db.mode = prevMode;
+  }
 
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
