@@ -253,6 +253,24 @@ require('../lib/updates');
     if (prevUrl !== undefined) process.env.PLAY_PROXY_URL = prevUrl;
   }
 
+  // SoundCloud fallback matching (v3.0.8): the raw YouTube title as a
+  // SoundCloud query returns the wrong song first (Dec 27: "Wizkid - Fever
+  // (Official Video)" -> Lil Poppa), so queries are cleaned and candidates
+  // scored; remix/live variants lose to the original unless asked for.
+  {
+    const music = require('../lib/music');
+    assert.deepStrictEqual(music.parseSong('Wizkid - Fever (Official Video)'), { artist: 'Wizkid', title: 'Fever' });
+    assert.deepStrictEqual(music.parseSong('fever by wizkid'), { artist: 'wizkid', title: 'fever' });
+    assert.strictEqual(music.scQueries({ artist: 'Wizkid', title: 'Fever', raw: 'fever by wizkid' })[0], 'Wizkid Fever');
+    const want = { artist: 'Wizkid', title: 'Fever', raw: 'fever by wizkid' };
+    const good = music.scoreCandidate(want, { title: 'Fever', uploader: 'WizKid', seconds: 252 }, 238);
+    const wrong = music.scoreCandidate(want, { title: 'Lil Poppa - Oxy Fever (Official Music Video)', uploader: 'xyr', seconds: 169 }, 238);
+    const slowed = music.scoreCandidate(want, { title: 'wizkid - fever (slowed edit)', uploader: 'mattyicedt', seconds: 277 }, 238);
+    assert.ok(good > 3 && wrong === -Infinity && slowed < good, 'soundcloud scoring must pick the original, reject the wrong song');
+    const rema = music.scoreCandidate({ artist: 'Rema', title: 'Calm Down', raw: 'calm down rema' }, { title: 'Calm Down', uploader: 'heisrema', seconds: 220 }, 239);
+    assert.ok(rema > 2, 'uploader containing the artist name must count');
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

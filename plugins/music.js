@@ -27,7 +27,7 @@ const playCmd = (name, aliases, desc, opts) => ({
 
 module.exports = {
   commands: [
-    playCmd('play', ['song', 'music', 'p'], 'Play any song by name or link, sent as audio. Usage: .play <song>', {}),
+    playCmd('play', ['song', 'music', 'p', 'playurl'], 'Play any song by name or link, sent as audio. Usage: .play <song>', {}),
     playCmd('playdoc', ['songdoc', 'pdoc'], 'Same as .play but sends the mp3 as a file (keeps it in your downloads)', { asDocument: true }),
     {
       name: 'yts',
