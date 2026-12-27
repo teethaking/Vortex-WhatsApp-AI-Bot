@@ -291,6 +291,18 @@ require('../lib/updates');
     assert.ok(music.spotifyScore({ artist: 'Asake', title: 'Lonely At The Top', raw: 'asake lonely at the top' }, { title: 'Lonely At The Top', fullTitle: 'Asake - Lonely At The Top', uploader: 'Asake', seconds: 158 }, 204) > 0, 'long music-video intro must not block the real track');
   }
 
+  // .dl error hygiene (v3.1.0): raw yt-dlp dumps must never reach chat.
+  {
+    const { explain, isBlockError } = require('../lib/ytdlp');
+    const raw = 'ERROR: [TikTok] 7714773635268939016: Video not available, status code 10231; please report this issue on https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you are on the latest version using yt-dlp -U';
+    const clean = explain(new Error(raw));
+    assert.ok(!/github|report this issue|yt-dlp -U/i.test(clean), 'explain must strip the raw yt-dlp dump');
+    assert.ok(isBlockError(new Error(raw)), 'tiktok 10231 must retry the next rung, not fail fast');
+    assert.ok(!/github/i.test(explain(new Error('ERROR: [Instagram] x: Instagram sent an empty media response. See https://github.com/yt-dlp/yt-dlp/wiki/FAQ'))), 'instagram dump must be cleaned');
+    const { isTikTok } = require('../lib/actions');
+    assert.ok(isTikTok('https://www.tiktok.com/@a/video/123') && isTikTok('https://vm.tiktok.com/abc/') && !isTikTok('https://youtube.com/watch?v=x'), 'tiktok url detection');
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
