@@ -241,6 +241,18 @@ require('../lib/updates');
     store.db.mode = prevMode;
   }
 
+  // .play proxy fallback (v3.0.4): unconfigured proxy must fail cleanly so
+  // fetchSong falls through to SoundCloud instead of hanging or crashing.
+  {
+    const music = require('../lib/music');
+    const prevUrl = process.env.PLAY_PROXY_URL;
+    delete process.env.PLAY_PROXY_URL;
+    if (!music.proxyUrl()) {
+      await assert.rejects(() => music.proxyFetch({ query: 'test' }), /not configured/);
+    }
+    if (prevUrl !== undefined) process.env.PLAY_PROXY_URL = prevUrl;
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
