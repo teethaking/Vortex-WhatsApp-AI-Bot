@@ -3,5 +3,4 @@ session
 tmp
 bin
 data
-cookies.txt
 *.log
