@@ -271,6 +271,26 @@ require('../lib/updates');
     assert.ok(rema > 2, 'uploader containing the artist name must count');
   }
 
+  // Strict Spotify matching (v3.0.9): exact title + primary artist +
+  // duration, variants hard-rejected. The loose scorer let a wrong artist
+  // through on long titles and still sent sped-up/cover copies.
+  {
+    const music = require('../lib/music');
+    const want = { artist: 'Rema', title: 'Calm Down', raw: 'calm down' };
+    assert.ok(music.spotifyScore(want, { title: 'Calm Down', fullTitle: 'Rema - Calm Down', uploader: 'Rema', seconds: 220 }, 239) > 0, 'exact spotify track must pass');
+    assert.strictEqual(music.spotifyScore(want, { title: 'Calm Down', fullTitle: 'Someone - Calm Down', uploader: 'Someone Else', seconds: 220 }, 239), -Infinity, 'same title, wrong artist must not pass');
+    assert.strictEqual(music.spotifyScore(want, { title: 'Calm Down', fullTitle: 'Rema - Calm Down (Sped Up)', uploader: 'Rema', seconds: 180 }, 239), -Infinity, 'sped-up variant must not pass');
+    assert.strictEqual(music.spotifyScore(want, { title: 'Calm Down', fullTitle: 'Rema - Calm Down (Karaoke Version)', uploader: 'Rema', seconds: 220 }, 239), -Infinity, 'karaoke variant must not pass');
+    const fever = { artist: 'Wizkid', title: 'Fever', raw: 'wizkid fever' };
+    assert.strictEqual(music.spotifyScore(fever, { title: 'Fever Dream', fullTitle: 'Wizkid - Fever Dream', uploader: 'Wizkid', seconds: 252 }, 254), -Infinity, 'longer different title must not pass');
+    assert.ok(music.spotifyScore({ artist: 'Wizkid', title: 'Essence', raw: 'essence' }, { title: 'Essence', fullTitle: 'Wizkid - Essence (feat. Tems)', uploader: 'Wizkid', seconds: 249 }, 249) > 0, 'feat. tail must not block the real track');
+    const essenceOrig = music.spotifyScore({ artist: 'Wizkid', title: 'Essence', raw: 'essence' }, { title: 'Essence', fullTitle: 'Wizkid - Essence (feat. Tems)', uploader: 'Wizkid', seconds: 249 }, 265);
+    const essenceBieber = music.spotifyScore({ artist: 'Wizkid', title: 'Essence', raw: 'essence' }, { title: 'Essence', fullTitle: 'Wizkid - Essence (feat. Justin Bieber & Tems)', uploader: 'Wizkid', seconds: 263 }, 265);
+    assert.ok(essenceOrig > essenceBieber, 'unasked featured version must lose to the original');
+    assert.strictEqual(music.spotifyScore(fever, { title: 'Fever', fullTitle: 'Wizkid - Fever', uploader: 'Wizkid', seconds: 150 }, 254), -Infinity, 'duration far from the youtube hit must not pass');
+    assert.ok(music.spotifyScore({ artist: 'Asake', title: 'Lonely At The Top', raw: 'asake lonely at the top' }, { title: 'Lonely At The Top', fullTitle: 'Asake - Lonely At The Top', uploader: 'Asake', seconds: 158 }, 204) > 0, 'long music-video intro must not block the real track');
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
