@@ -324,6 +324,37 @@ require('../lib/updates');
     assert.strictEqual(videoSafety(probe(['h264', 'yuv420p'], 'opus'), true), 'transcode', 'opus audio in mp4 must transcode');
   }
 
+  // Hidden .updatev self-test (v3.1.2): owner/sudo only, never in menu/help.
+  {
+    const uv = cmds.find((c) => c.name === 'updatev');
+    assert.ok(uv, 'updatev command missing');
+    assert.strictEqual(uv.hidden, true, 'updatev must be hidden');
+    assert.strictEqual(uv.owner, true, 'updatev must be owner-gated');
+    assert.strictEqual(uv.sudo, true, 'updatev must allow sudo');
+    const { _buildSections } = require('../plugins/general');
+    for (const isOwner of [true, false]) {
+      const sections = _buildSections({ commands: handler.commands, isOwner });
+      const listed = sections.flatMap((s) => s.cmds.map((c) => c.name));
+      assert.ok(!listed.includes('updatev'), `updatev leaked into menu (isOwner=${isOwner})`);
+    }
+    // ".update v" routes to the same self-test without touching .update:
+    // stub the report so smoke never hits the network.
+    const selftest = require('../lib/selftest');
+    const realReport = selftest.report;
+    selftest.report = async () => 'SELFTEST';
+    try {
+      const replies = [];
+      const ctx = { args: ['v'], config: require('../config'), reply: async (t) => replies.push(t) };
+      await cmds.find((c) => c.name === 'update').run(ctx);
+      assert.deepStrictEqual(replies, ['SELFTEST'], '.update v must run the self-test');
+      replies.length = 0;
+      await uv.run(ctx);
+      assert.deepStrictEqual(replies, ['SELFTEST'], '.updatev must run the self-test');
+    } finally {
+      selftest.report = realReport;
+    }
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -54,7 +54,7 @@ function greeting(tz) {
 
 /** Commands the current user may see, grouped into ordered sections. */
 function buildSections(ctx) {
-  const visible = [...ctx.commands].filter((c) => !c.owner || ctx.isOwner);
+  const visible = [...ctx.commands].filter((c) => !c.hidden && (!c.owner || ctx.isOwner));
   const sections = SECTIONS.map((s) => ({ ...s, cmds: visible.filter((c) => s.cats.includes(c.cat)) }));
   // any plugin category we do not know about still gets a section
   const known = new Set(SECTIONS.flatMap((s) => s.cats));
@@ -75,7 +75,7 @@ function header(ctx, total, speedMs) {
   const ramPct = totalMem ? Math.min(100, Math.round((mem / totalMem) * 100)) : 0;
   const filled = Math.round(ramPct / 10);
   const ramBar = '▰'.repeat(filled) + '▱'.repeat(10 - filled);
-  let version = '3.1.1';
+  let version = '3.1.2';
   try { version = require('../package.json').version || version; } catch { /* keep default */ }
   const host = process.env.RAILWAY_ENVIRONMENT ? 'Railway' : process.env.SPACEIFY ? 'Spaceify' : 'Panel';
   const spaced = botName.length <= 10 ? botName.toUpperCase().split('').join(' ') : botName.toUpperCase();
@@ -149,6 +149,7 @@ function commandDetail(ctx, c) {
 }
 
 module.exports = {
+  _buildSections: buildSections,
   commands: [
     {
       name: 'menu',
@@ -166,7 +167,7 @@ module.exports = {
           if (section) return ctx.reply(`${sectionDetail(ctx, section)}\n\n${footer(ctx)}`);
 
           const cmd = ctx.getCommand(arg);
-          if (cmd && (!cmd.owner || ctx.isOwner)) return ctx.reply(commandDetail(ctx, cmd));
+          if (cmd && !cmd.hidden && (!cmd.owner || ctx.isOwner)) return ctx.reply(commandDetail(ctx, cmd));
 
           const names = sections.map((s) => s.name.toLowerCase()).join(', ');
           return ctx.reply(`❌ No category or command called *${arg}*.\nCategories: ${names}`);
