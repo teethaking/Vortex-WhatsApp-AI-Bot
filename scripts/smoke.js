@@ -375,6 +375,33 @@ require('../lib/updates');
     assert.ok(names.has('wiki'), 'explicit .wiki command must stay');
   }
 
+  // Bootstrap (v3.2.2): panels have no yt-dlp/ffmpeg/ffprobe and skip
+  // optional deps, so all three must be downloadable into ./bin,
+  // arch-aware, and .updatev must probe the same paths the bot runs.
+  {
+    const fs = require('fs');
+    const path = require('path');
+    const boot = require('../lib/bootstrap');
+    assert.strictEqual(boot._test.ytdlpAsset('linux', 'x64', false), 'yt-dlp_linux');
+    assert.strictEqual(boot._test.ytdlpAsset('linux', 'arm64', false), 'yt-dlp_linux_aarch64');
+    assert.strictEqual(boot._test.ytdlpAsset('linux', 'x64', true), 'yt-dlp_musllinux');
+    assert.strictEqual(boot._test.ytdlpAsset('linux', 'arm64', true), 'yt-dlp_musllinux_aarch64');
+    assert.strictEqual(boot._test.ffmpegAsset('ffmpeg', 'linux', 'x64'), 'ffmpeg-linux-x64.gz');
+    assert.strictEqual(boot._test.ffmpegAsset('ffprobe', 'linux', 'arm64'), 'ffprobe-linux-arm64.gz');
+    assert.strictEqual(boot._test.ffmpegAsset('ffmpeg', 'win32', 'arm64'), null);
+    assert.ok(boot._test.downloadUrl('yt-dlp')?.includes('github.com/yt-dlp/yt-dlp/releases'));
+    assert.ok(boot._test.downloadUrl('ffprobe')?.includes('ffprobe-'));
+    assert.strictEqual(typeof boot.ensureBinaries, 'function');
+    assert.strictEqual(typeof boot.binaryPath, 'function');
+    // utils.run + selftest share bootstrap resolution (no PATH guessing).
+    const utilsSrc = fs.readFileSync(path.join(__dirname, '..', 'lib', 'utils.js'), 'utf8');
+    const selfSrc = fs.readFileSync(path.join(__dirname, '..', 'lib', 'selftest.js'), 'utf8');
+    assert.ok(utilsSrc.includes("require('./bootstrap').binaryPath"), 'utils.run must use bootstrap paths');
+    assert.ok(selfSrc.includes('binaryPath(cmd)'), '.updatev must probe bootstrap paths');
+    assert.ok(selfSrc.includes("probe('ffprobe'"), '.updatev must probe ffprobe');
+    assert.ok(selfSrc.includes('ensureBinaries()'), '.updatev must retry bootstrap');
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
