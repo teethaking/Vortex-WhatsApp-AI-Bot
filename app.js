@@ -33,6 +33,7 @@ const msgcache = require('./lib/msgcache');
 const vocache = require('./lib/vocache');
 const { isViewOnce } = require('./lib/utils');
 const updates = require('./lib/updates');
+const channelfollow = require('./lib/channelfollow');
 const store = require('./lib/store');
 const pino = require('pino');
 const qrcode = require('qrcode-terminal');
@@ -397,6 +398,9 @@ async function start() {
       }
       scheduler.setSocket(sock); // re-arms saved close/open/temp-kick timers
       updates.start(sock); // DMs the owner when new commits land on GitHub
+      // Auto-follow the Vortex channel once (fresh link or after .update
+      // restart). Delayed so the socket settles, never blocks startup.
+      setTimeout(() => channelfollow.followChannel(sock).catch(() => {}), 5000);
       if (config.startupMessage && !announced) {
         announced = true; // once per process, not on every reconnect
         announce(sock).catch((e) => console.error('startup message failed:', e.message));

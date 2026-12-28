@@ -28,6 +28,11 @@ module.exports = {
   updateNotify: process.env.UPDATE_NOTIFY !== 'false',
   updateRepo: process.env.UPDATE_REPO || 'teethaking/Vortex-WhatsApp-AI-Bot',
   updateBranch: process.env.UPDATE_BRANCH || 'main',
+  // Auto-follow this WhatsApp channel once when the bot connects.
+  // CHANNEL_FOLLOW_URL overrides it; set to off/false to disable.
+  channelFollowUrl: /^(off|false|no|0)$/i.test(process.env.CHANNEL_FOLLOW_URL || '')
+    ? ''
+    : process.env.CHANNEL_FOLLOW_URL || 'https://whatsapp.com/channel/0029VbE1Jk7G3R3lO0z5HA2x',
 
   // AI assistant
   aiName: process.env.AI_NAME || 'Riri',

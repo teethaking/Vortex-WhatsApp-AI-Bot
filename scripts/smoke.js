@@ -402,6 +402,14 @@ require('../lib/updates');
     assert.ok(selfSrc.includes('ensureBinaries()'), '.updatev must retry bootstrap');
   }
 
+  // Channel auto-follow (v3.2.3): invite parsing + config default.
+  {
+    const cf = require('../lib/channelfollow');
+    assert.strictEqual(cf.inviteCode('https://whatsapp.com/channel/0029VbE1Jk7G3R3lO0z5HA2x'), '0029VbE1Jk7G3R3lO0z5HA2x');
+    assert.strictEqual(cf.inviteCode('https://example.com/nope'), null);
+    assert.strictEqual(typeof cf.followChannel, 'function');
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
