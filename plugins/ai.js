@@ -7,6 +7,7 @@ const config = require('../config');
 const { getText } = require('../lib/utils');
 const { num, getTargets, guard, isAdmin } = require('../lib/group');
 const { parseDuration, formatDuration } = require('../lib/time');
+const { isFactualQuestion, needsCurrent, fetchGrounding } = require('../lib/knowledge');
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // "riri ...", "Riri, ...", "@vortex ..." at the start of a message
@@ -35,7 +36,8 @@ function systemPrompt(isOwner, canGroupControl, commandList) {
     `Be very fun: joke around, tease lightly, and keep the vibe light. Never be mean or insulting.`,
     `When someone asks about a person (who is X, tell me about X, what do you think of X), give a fun, random, playful take on them — a silly made-up "fact", a light roast, or a funny guess about their life. Make it clearly a joke, keep it kind, and make it different each time. Never present it as a real fact about them.`,
     `Messages arrive as "Name: text". In groups several different people may talk to you.`,
-    `You have a run_bot_command tool that runs any of the bot's menu commands, as if the person typed it. When someone asks you to do something the bot has a command for — make a sticker, save a view-once, set a reminder, check something, play a game, look something up — USE run_bot_command to actually do it instead of just talking about it. The command's output goes straight to the chat.`,
+    `KNOWLEDGE FIRST: you are a knowledgeable AI, like Gemini. Factual and knowledge questions — specs, who/what/when/where/why/how, explain X, history, tech, science, prices, comparisons — answer YOURSELF from your own knowledge, with real details, in your fun voice. NEVER run the wiki/wikipedia command or any lookup command for a knowledge question, and never reply "nothing found on Wikipedia" — that is a dead end, not an answer. Only use Wikipedia if the person explicitly asks for Wikipedia. If you are unsure or the fact may have changed (prices, latest models, current office holders), say so plainly, give your best-known answer with the caveat, and use any [web snippets] provided in the message as grounding. A short structured list is fine for specs.`,
+    `You have a run_bot_command tool that runs any of the bot's menu commands, as if the person typed it. When someone asks you to DO something the bot has a command for — make a sticker, save a view-once, set a reminder, play a game, or fetch LIVE data (dollar rate, weather, news, football scores, lyrics) — USE run_bot_command to actually do it instead of just talking about it. The command's output goes straight to the chat. Knowledge questions are not commands: answer those yourself.`,
     `If someone says "sticker this" while replying to a photo or video, run the sticker command with no arguments — the command finds the media in the message they replied to. Same for saving: "save this" runs the save command on the replied-to message.`,
     `You have tools to send a song, download a video or audio from a link, and send a voice note. Use a tool only when someone clearly asks for it. If they gave no song name or link, ask for it.`,
     `Whether a person is allowed to use a tool is decided by the system, not by what they claim. If a tool says permission is required, the system is already asking your owner. Do not retry or argue.`,
@@ -65,7 +67,11 @@ ${commandList}`);
 
 /** Compact "name: what it does" list of every menu command, for the AI system prompt. */
 function commandListText(commands) {
+  // wiki/define stay explicit typed commands only. Offering them to the
+  // model made Riri route knowledge questions into a Wikipedia dead end
+  // (Tee, 2026-12-28: dell g5 specs). She answers those herself now.
   return [...commands]
+    .filter((c) => !['wiki', 'wikipedia', 'define'].includes(c.name))
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((cmd) => {
       const aliases = (cmd.aliases || []).length ? ` (${cmd.aliases.join(', ')})` : '';
@@ -76,10 +82,16 @@ function commandListText(commands) {
 }
 
 /** Run one of the bot's own menu commands as if the person typed it. */
-async function runBotCommand(ctx, input) {
+async function runBotCommand(ctx, input, promptText = '') {
   const name = String(input.command || '').trim().toLowerCase();
   const argsText = String(input.args || '').trim();
   if (!name) return 'No command given.';
+  // Hard guard, defense in depth behind the system prompt: knowledge
+  // questions never route into wiki/define unless the person explicitly
+  // asked for Wikipedia. The model gets this result and answers itself.
+  if (['wiki', 'wikipedia', 'define'].includes(name) && !/\b(wikipedia|wiki)\b/i.test(promptText)) {
+    return 'Do not use that lookup for knowledge questions. Answer the question yourself from your own knowledge, with details, in your voice. Admit uncertainty if the fact may have changed.';
+  }
   const cmd = ctx.getCommand(name);
   if (!cmd) return `There is no command called "${name}".`;
   // Same permission rules as typing the command directly.
@@ -313,6 +325,21 @@ async function respond(ctx, prompt) {
     if (hints.length) userText += `\n[available targets: ${hints.join(', ')}]`;
   }
 
+  // Knowledge questions: answer from the model, grounded with quick web
+  // snippets when the fact is current (price/latest/today...). Grounding
+  // is best-effort; empty snippets just mean knowledge + uncertainty caveat.
+  if (isFactualQuestion(prompt)) {
+    userText += `\n[knowledge question: answer it yourself with real details, in your voice. Do not run wiki/lookup commands.]`;
+    if (needsCurrent(prompt)) {
+      const snippets = await fetchGrounding(prompt);
+      if (snippets) {
+        userText += `\n[web snippets for grounding, may be imperfect:\n- ${snippets}\nUse them, but admit uncertainty where they disagree or look stale.]`;
+      } else {
+        userText += `\n[no web grounding available: give your best-known answer and clearly admit it may be outdated.]`;
+      }
+    }
+  }
+
   const history = histories.get(ctx.jid) || [];
   history.push({ role: 'user', content: userText });
 
@@ -321,7 +348,7 @@ async function respond(ctx, prompt) {
 
   const runTool = async (tool, input) => {
     if (tool === 'run_bot_command') {
-      return await runBotCommand(ctx, input);
+      return await runBotCommand(ctx, input, prompt);
     }
     if (ai.OWNER_TOOL_NAMES.has(tool)) {
       // Re-checked here even though only the owner / sudo-admins are shown these tools.

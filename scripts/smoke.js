@@ -355,6 +355,26 @@ require('../lib/updates');
     }
   }
 
+  // Knowledge routing (v3.2.1): factual questions go to the AI model,
+  // never the wiki dead end. Casual/opinion/action stay non-factual.
+  {
+    const { isFactualQuestion, needsCurrent } = require('../lib/knowledge');
+    for (const q of [
+      'what are the specs for dell g5',
+      'who is president of nigeria',
+      'explain soroban',
+      'latest iphone price nigeria',
+      'how does photosynthesis work',
+    ]) assert.strictEqual(isFactualQuestion(q), true, `factual missed: ${q}`);
+    for (const q of ['useless asf', 'what do you think of chijoke', 'play fever by wizkid', 'hi riri']) {
+      assert.strictEqual(isFactualQuestion(q), false, `casual/action misrouted: ${q}`);
+    }
+    assert.strictEqual(needsCurrent('latest iphone price nigeria'), true, 'price needs grounding');
+    assert.strictEqual(needsCurrent('explain soroban'), false, 'stable fact needs no grounding');
+    // .wiki itself still exists for explicit typed use.
+    assert.ok(names.has('wiki'), 'explicit .wiki command must stay');
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
