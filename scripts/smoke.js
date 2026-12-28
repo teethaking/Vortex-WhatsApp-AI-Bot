@@ -303,6 +303,27 @@ require('../lib/updates');
     assert.ok(isTikTok('https://www.tiktok.com/@a/video/123') && isTikTok('https://vm.tiktok.com/abc/') && !isTikTok('https://youtube.com/watch?v=x'), 'tiktok url detection');
   }
 
+  // WhatsApp-playable video gate (v3.1.1): HEVC/AV1-in-mp4 must transcode,
+  // safe h264+aac+faststart must pass untouched, moov-at-back only remuxes.
+  {
+    const { videoSafety } = require('../lib/actions');
+    const probe = (v, a, fmt = 'mov,mp4,m4a,3gp,3g2,mj2') => ({
+      format: { format_name: fmt },
+      streams: [
+        { codec_type: 'video', codec_name: v[0], pix_fmt: v[1] },
+        ...(a ? [{ codec_type: 'audio', codec_name: a }] : []),
+      ],
+    });
+    assert.strictEqual(videoSafety(probe(['h264', 'yuv420p'], 'aac'), true), 'safe', 'h264+aac+faststart is safe');
+    assert.strictEqual(videoSafety(probe(['h264', 'yuv420p'], null), true), 'safe', 'silent h264 is safe');
+    assert.strictEqual(videoSafety(probe(['h264', 'yuv420p'], 'aac'), false), 'remux', 'moov at back only remuxes');
+    assert.strictEqual(videoSafety(probe(['hevc', 'yuv420p'], 'aac'), true), 'transcode', 'hevc-in-mp4 must transcode');
+    assert.strictEqual(videoSafety(probe(['av1', 'yuv420p'], 'aac'), true), 'transcode', 'av1-in-mp4 must transcode');
+    assert.strictEqual(videoSafety(probe(['h264', 'yuv420p10le'], 'aac'), true), 'transcode', '10-bit h264 must transcode');
+    assert.strictEqual(videoSafety(probe(['vp9', 'yuv420p'], 'opus', 'matroska,webm'), true), 'transcode', 'webm vp9/opus must transcode');
+    assert.strictEqual(videoSafety(probe(['h264', 'yuv420p'], 'opus'), true), 'transcode', 'opus audio in mp4 must transcode');
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
