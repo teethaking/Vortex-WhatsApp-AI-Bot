@@ -413,3 +413,10 @@ require('../lib/updates');
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// reply-"send" status saver (v3.2.4): exact trigger only, rate limited.
+const statusPlugin = require('../plugins/status');
+assert.ok(statusPlugin._test.SEND_TRIGGER.test('send'));
+assert.ok(statusPlugin._test.SEND_TRIGGER.test('pls send'));
+assert.ok(!statusPlugin._test.SEND_TRIGGER.test('send money to him'));
+assert.ok(!statusPlugin._test.SEND_TRIGGER.test('resend'));
