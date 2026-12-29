@@ -410,6 +410,81 @@ require('../lib/updates');
     assert.strictEqual(typeof cf.followChannel, 'function');
   }
 
+
+  // Adult download gate (v3.2.6): hidden, OFF by default, owner opt-in,
+  // discreet (no menu, no chat text, DM delivery, silent failures).
+  {
+    const store = require('../lib/store');
+    const actions = require('../lib/actions');
+    const { attempts } = require('../lib/ytdlp');
+    const xv = cmds.find((c) => c.name === 'xvid');
+    assert.ok(xv && xv.hidden === true, 'xvid must exist and stay hidden');
+    const { _buildSections } = require('../plugins/general');
+    for (const isOwner of [true, false]) {
+      const listed = _buildSections({ commands: handler.commands, isOwner }).flatMap((s) => s.cmds.map((c) => c.name));
+      assert.ok(!listed.includes('xvid'), `xvid leaked into menu (isOwner=${isOwner})`);
+    }
+    assert.ok(actions.isXvid('https://www.xvideos.com/video1/x'));
+    assert.ok(actions.isXvid('https://xvideos.es/video1/x'));
+    assert.ok(!actions.isXvid('https://evilxvideos.com/video1/x'));
+    assert.ok(!actions.isXvid('https://xvideos.com.evil.com/video1/x'));
+    assert.deepStrictEqual(attempts(['https://www.xvideos.com/video1/x']).map((a) => a.label), ['plain'], 'adult site must never get cookies');
+
+    const realDownload = actions.downloadVideo;
+    const calls = [];
+    actions.downloadVideo = async (sock, jid, url, quoted) => { calls.push({ jid, url, quoted }); };
+    const mkCtx = (over) => {
+      const replies = []; const dms = [];
+      return { replies, dms, ctx: {
+        text: 'https://www.xvideos.com/video1/x', args: [], quoted: null,
+        jid: '2348000000001@s.whatsapp.net', sender: '2348000000001@s.whatsapp.net',
+        isGroup: false, isOwner: false, isSudo: false, config: require('../config'),
+        sock: { sendMessage: async (to, c) => dms.push({ to, c }) },
+        reply: async (t) => replies.push(t), msg: {}, ...over,
+      } };
+    };
+    try {
+      store.db.xvidDownload = false;
+      assert.throws(() => actions.assertXvidAllowed('https://www.xvideos.com/video1/x'), (e) => e.silent === true);
+      // Stranger, off: total silence, no download.
+      let m = mkCtx({});
+      await cmds.find((c) => c.name === 'dl').run(m.ctx);
+      assert.deepStrictEqual(m.replies, [], 'disabled adult .dl must be silent for strangers');
+      assert.strictEqual(calls.length, 0);
+      // Non-owner cannot turn it on, and hears nothing.
+      m = mkCtx({ args: ['on'], text: 'on' });
+      await xv.run(m.ctx);
+      assert.strictEqual(store.db.xvidDownload, false);
+      assert.deepStrictEqual(m.replies, []);
+      // Owner turns it on from a group: confirmation goes to owner DM only.
+      m = mkCtx({ args: ['on'], text: 'on', isOwner: true, isGroup: true, jid: '120363000000000000@g.us' });
+      await xv.run(m.ctx);
+      assert.strictEqual(store.db.xvidDownload, true);
+      assert.deepStrictEqual(m.replies, [], 'toggle must not announce in group');
+      assert.strictEqual(m.dms.length, 1);
+      assert.strictEqual(m.dms[0].to, m.ctx.sender);
+      // Enabled, group request: media to requester DM, no chat text, no quote.
+      m = mkCtx({ isGroup: true, jid: '120363000000000000@g.us' });
+      await cmds.find((c) => c.name === 'dl').run(m.ctx);
+      assert.deepStrictEqual(m.replies, [], 'adult download must not post chat text');
+      assert.strictEqual(calls.length, 1);
+      assert.strictEqual(calls[0].jid, m.ctx.sender, 'group adult request must land in DM');
+      assert.strictEqual(calls[0].quoted, undefined);
+      // Enabled failure, stranger: silent.
+      actions.downloadVideo = async () => { throw new Error('boom'); };
+      m = mkCtx({});
+      await cmds.find((c) => c.name === 'dl').run(m.ctx);
+      assert.deepStrictEqual(m.replies, [], 'adult failure must be silent for strangers');
+      // Owner off again.
+      m = mkCtx({ args: ['off'], text: 'off', isOwner: true });
+      await xv.run(m.ctx);
+      assert.strictEqual(store.db.xvidDownload, false);
+    } finally {
+      actions.downloadVideo = realDownload;
+      store.db.xvidDownload = false;
+    }
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
