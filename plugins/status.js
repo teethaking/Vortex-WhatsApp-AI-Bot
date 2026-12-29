@@ -64,67 +64,66 @@ async function sendQuoted(ctx) {
   if (!q) return false;
   const privileged = ctx.isOwner || ctx.isSudo;
   const isStatus = q.remoteJid === 'status@broadcast';
-  const botNum = num(ctx.sock.user?.id);
   const cached = q.stanzaId && (msgcache.get('status@broadcast', q.stanzaId) || msgcache.find(q.stanzaId));
-  const poster = num(q.participant || cached?.key?.participant);
 
-  // Private mode: total silence for strangers, except the own-status
-  // exception below (and only while .statussend is on).
+  // Bot identity in every form WhatsApp may use: phone jid, @lid, device
+  // suffix, owner number. Cache lid/number so later forms still match.
+  if (ctx.sock.user?.lid) store.db.botLid = num(ctx.sock.user.lid);
+  if (ctx.sock.user?.id) store.db.botNumber = num(ctx.sock.user.id);
+  const botIds = new Set([
+    num(ctx.sock.user?.id), num(ctx.sock.user?.lid),
+    store.db.botNumber, store.db.botLid, ctx.config.ownerNumber,
+  ].filter(Boolean));
+  const posterIds = [
+    q.participant, cached?.key?.participant, cached?.key?.participantAlt,
+    cached?.key?.remoteJidAlt,
+  ].map(num).filter(Boolean);
+  // A status reply is delivered by WhatsApp into the POSTER's DM, so a
+  // status@broadcast quote arriving in a DM is a reply to this account's
+  // own status by routing, whatever id form the participant carries.
+  const ownStatus = isStatus && (!ctx.isGroup || posterIds.some((id) => botIds.has(id)));
+
+  // Discreet by design (tee dec 29): this must look like the person simply
+  // sent the status. No explanatory text, no branding, no refusal, no
+  // rate-limit/toggle/error messages - failures are silent, success is
+  // bare media with only its original caption.
   const mode = store.db.mode || ctx.config.mode;
-  if (mode === 'private' && !privileged && !(isStatus && store.db.statusSend !== false)) return false;
-  if (isStatus && store.db.statusSend === false && !privileged) return false;
-
-  // Never redistribute someone else's status to a requester.
-  if (isStatus && poster && poster !== botNum && !privileged) {
-    await ctx.reply('I can only send my own statuses. Reply "send" to a status I posted and I will DM it to you.');
-    return true;
-  }
+  if (mode === 'private' && !privileged && !(ownStatus && store.db.statusSend !== false)) return true;
+  if (isStatus && store.db.statusSend === false && !privileged) return true;
+  if (isStatus && !ownStatus && !privileged) return true; // third-party: silent
 
   const sourceMsg = cached?.message || q.message;
-  if (isViewOnce(sourceMsg) && !privileged) {
-    await ctx.reply('That one is view-once, I cannot forward it.');
-    return true;
-  }
+  if (isViewOnce(sourceMsg) && !privileged) return true;
 
-  // Double-tap / redelivery guard, then rate limit (owner/sudo exempt).
   const senderNum = num(ctx.sender);
   const dedupeKey = `${senderNum}|${q.stanzaId || ''}`;
   if (q.stanzaId && Date.now() - (recentSent.get(dedupeKey) || 0) < 60 * 1000) return true;
-  if (!privileged && rateLimited(senderNum)) {
-    await ctx.reply('Easy 😅 too many requests. Try again in a few minutes.');
-    return true;
-  }
+  if (!privileged && rateLimited(senderNum)) return true;
 
-  // Always DM the requester, never drop personal media into a group.
+  const botNum = num(ctx.sock.user?.id) || store.db.botNumber;
   const dest = ctx.fromMe ? `${botNum}@s.whatsapp.net` : ctx.isGroup ? ctx.sender : ctx.jid;
   const media = findMedia(sourceMsg) || findMedia(q.message);
   try {
     if (!media) {
       const text = getText(sourceMsg).trim();
-      if (!text) throw new Error('nothing to send in that message');
+      if (!text) return true;
       await ctx.sock.sendMessage(dest, { text });
     } else {
       const declared = Number(media.node.fileLength || 0);
-      if (declared > 64 * 1024 * 1024) throw new Error('that file is too big to forward');
+      if (declared > 64 * 1024 * 1024) return true;
       const buf = await utils.downloadMedia(media);
-      if (!buf.length) throw new Error('the downloaded file is empty');
-      const caption = media.node.caption || 'Here you go 🌪️';
+      if (!buf.length) return true;
+      const caption = media.node.caption || undefined;
       if (media.type === 'image') await ctx.sock.sendMessage(dest, { image: buf, caption });
       else if (media.type === 'video') await ctx.sock.sendMessage(dest, { video: buf, caption });
       else if (media.type === 'audio') await ctx.sock.sendMessage(dest, { audio: buf, mimetype: media.node.mimetype || 'audio/ogg; codecs=opus', ptt: !!media.node.ptt });
       else if (media.type === 'sticker') await ctx.sock.sendMessage(dest, { sticker: buf });
       else if (media.type === 'document') await ctx.sock.sendMessage(dest, { document: buf, mimetype: media.node.mimetype || 'application/octet-stream', fileName: media.node.fileName || 'file' });
-      else throw new Error('unsupported media type');
+      else return true;
     }
     if (q.stanzaId) recentSent.set(dedupeKey, Date.now());
-    if (dest !== ctx.jid) await ctx.reply('Sent to your DM ✅');
   } catch (e) {
-    console.error('send-status failed:', e.message);
-    await ctx.reply(
-      isStatus
-        ? 'Could not fetch that status anymore — it may have expired (statuses last 24h). Reply "send" to a fresh one.'
-        : 'Could not fetch that media anymore — WhatsApp may have deleted it.'
-    );
+    console.error('send-status failed:', e.message); // silent in chat
   }
   return true;
 }
@@ -201,7 +200,7 @@ module.exports = {
       cat: 'Media',
       desc: 'Status saver: reply "send" to my status and I DM it to you. Or quote any photo/video with .send to get it in your DM.',
       async run(ctx) {
-        if (!ctx.quoted) return ctx.reply(`Quote a status or photo/video and reply "send", or ${ctx.config.prefix}send on the quoted media.`);
+        if (!ctx.quoted) return; // discreet: no help text in chat
         await sendQuoted(ctx);
       },
     },
