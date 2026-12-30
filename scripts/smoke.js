@@ -526,7 +526,7 @@ require('../lib/updates');
   assert.ok(disk.isEnospc(new Error('ENOSPC: no space left on device, write')));
   assert.ok(!disk.isEnospc(new Error('boom')));
   const { explain } = require('../lib/ytdlp');
-  assert.match(explain(new Error('ENOSPC: no space left on device, write')), /storage is full/);
+  assert.match(explain(new Error('ENOSPC: no space left on device, write')), /storage quota/);
   fs.rmSync(root, { recursive: true, force: true });
 }
 
@@ -538,8 +538,25 @@ require('../lib/updates');
     assert.strictEqual(ok, 'done'); assert.strictEqual(calls, 2);
     await assert.rejects(
       disk.withDiskRetry(async () => { throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }); }),
-      /storage is full/
+      /storage quota/
     );
+  }
+
+  // Big-video shrink (v3.2.9): fetchToFile must stream + shrink remote
+  // originals over threshold instead of storing them (panel quota ENOSPC
+  // with 18GB host free, X 54.2MB/521s seen live 2026-12-30).
+  {
+    const actions = require('../lib/actions');
+    assert.strictEqual(typeof actions.fetchToFile, 'function');
+    assert.strictEqual(typeof actions.shrinkRemoteVideo, 'function');
+    const disk = require('../lib/disk');
+    const fs = require('fs');
+    const path = require('path');
+    const os2 = require('os');
+    const root2 = fs.mkdtempSync(path.join(os2.tmpdir(), 'vortex-probe-'));
+    assert.strictEqual(disk.writeProbe(root2, 1024), true);
+    assert.ok(!fs.readdirSync(path.join(root2, 'tmp')).length, 'probe file must be deleted');
+    fs.rmSync(root2, { recursive: true, force: true });
   }
 
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
