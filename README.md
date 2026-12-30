@@ -172,7 +172,7 @@ Reply to a sticker with `.setcmd vv me`. From then on, whenever you (or a sudo u
 
 **Emoji save.** React to any photo, video, voice note, view-once or status with 😍 🔥 💾 📥 👍 (only you and sudo users count) and the file arrives in your DM. `.reactsave on|off` switches it, `.setreact 😍 🔥` changes the emojis. The bot has to have seen the message while running (it remembers about 12 hours).
 
-**Command reactions.** The bot reacts to some commands (`.save` 💾, `.vote` ✅/❌). `.reactions off` (owner or sudo) turns those off everywhere; `.reactions on` brings them back. The setting survives restarts.
+**Bot reactions.** The bot reacts in places like `.save` 💾, `.vote` ✅/❌ and games. `.reactions off` (owner or sudo, alias `.reaction`) stops every bot emoji reaction everywhere, so status/media saves stay discreet; `.reactions on` brings them back. The setting survives restarts.
 
 **Group management** (admins, sudo, owner; the bot must be admin where it deletes or removes)
 | Command | What it does |

@@ -559,6 +559,21 @@ require('../lib/updates');
     fs.rmSync(root2, { recursive: true, force: true });
   }
 
+  // .reactions off (v3.3.2): central gate drops every outgoing reaction.
+  {
+    const store = require('../lib/store');
+    const { reactionsEnabled, shouldDropReaction } = require('../lib/reactions');
+    const before = store.db.cmdReactions;
+    store.db.cmdReactions = false;
+    assert.strictEqual(reactionsEnabled(), false);
+    assert.strictEqual(shouldDropReaction({ react: { text: '💾', key: {} } }), true, 'save reaction must drop when off');
+    assert.strictEqual(shouldDropReaction({ text: 'hi' }), false, 'normal messages unaffected');
+    store.db.cmdReactions = true;
+    assert.strictEqual(shouldDropReaction({ react: { text: '💾', key: {} } }), false, 'reactions pass when on');
+    store.db.cmdReactions = before;
+    assert.ok(names.has('reactions') && names.has('reaction'), '.reactions + .reaction alias must exist');
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

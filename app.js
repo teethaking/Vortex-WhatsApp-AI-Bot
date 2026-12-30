@@ -35,6 +35,7 @@ const { isViewOnce } = require('./lib/utils');
 const updates = require('./lib/updates');
 const channelfollow = require('./lib/channelfollow');
 const store = require('./lib/store');
+const { shouldDropReaction } = require('./lib/reactions');
 const pino = require('pino');
 const qrcode = require('qrcode-terminal');
 const config = require('./config');
@@ -318,6 +319,9 @@ async function start() {
   }
 
   sock.sendMessage = async (jid, content, opts = {}) => {
+    // .reactions off: drop every outgoing emoji reaction centrally, so no
+    // command/game/save path can leak one (discreet status/media saving).
+    if (shouldDropReaction(content)) return undefined;
     const id = opts.messageId || generateMessageIDV2(sock.user?.id);
     sent.add(id);
     const o = { ...opts, messageId: id };
