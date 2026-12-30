@@ -574,6 +574,50 @@ require('../lib/updates');
     assert.ok(names.has('reactions') && names.has('reaction'), '.reactions + .reaction alias must exist');
   }
 
+  // Global AI disable (v3.3.3): .ai disable silences Riri/.ask everywhere,
+  // commands still work, .ai enable restores. Persisted in store.
+  {
+    const aiPlugin = require('../plugins/ai');
+    const aiCmd = cmds.find((c) => c.name === 'ai');
+    const askCmd = cmds.find((c) => c.name === 'ask');
+    const replies = [];
+    const mkCtx = (args, text = '') => ({
+      isOwner: true, isSudo: false, isGroup: true, jid: G, sender: '2349067275925@s.whatsapp.net',
+      args, text, config: require('../config'), reply: async (t) => { replies.push(t); },
+      sock, msg: mk('ai-test', '.ai'), content: {}, quoted: null,
+    });
+    const beforeDisabled = store.db.aiDisabled;
+    try {
+      await aiCmd.run(mkCtx(['disable']));
+      assert.strictEqual(store.db.aiDisabled, true);
+      assert.strictEqual(aiPlugin._aiDisabled(), true);
+      assert.match(replies.at(-1), /disabled globally/);
+      // Name trigger in a group with .ai on: silent, no AI call.
+      store.db.aiChats[G] = true;
+      const sentBefore = sentMsgs.length;
+      await aiPlugin.onMessage({ ...mkCtx([]), msg: mk('ai-off1', 'riri hello'), fromMe: false });
+      assert.strictEqual(sentMsgs.length, sentBefore, 'disabled AI must stay silent on name trigger');
+      // .ask: short disabled reply, no AI call.
+      await askCmd.run(mkCtx([], 'what is 2+2'));
+      assert.match(replies.at(-1), /AI is disabled/);
+      // .ai on while disabled warns instead of pretending.
+      await aiCmd.run(mkCtx(['on']));
+      assert.match(replies.at(-1), /disabled globally/);
+      await aiCmd.run(mkCtx(['status']));
+      assert.match(replies.at(-1), /Global AI: DISABLED/);
+      // Non-owner cannot flip the switch.
+      await aiCmd.run({ ...mkCtx(['enable']), isOwner: false });
+      assert.strictEqual(store.db.aiDisabled, true, 'non-owner must not enable AI');
+      await aiCmd.run(mkCtx(['enable']));
+      assert.strictEqual(store.db.aiDisabled, false);
+      assert.match(replies.at(-1), /enabled globally/);
+    } finally {
+      store.db.aiDisabled = beforeDisabled;
+      delete store.db.aiChats[G];
+      store.saveNow();
+    }
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

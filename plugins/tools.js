@@ -284,7 +284,7 @@ module.exports = {
           if (!out) throw new Error('empty');
           return ctx.reply(`🌐 *${d[2] || '?'} ➜ ${lang}*\n\n${out}`);
         } catch { /* Google blocks many server IPs (429) — fall through to Riri's AI */ }
-        if (config.aiKey) {
+        if (config.aiKey && store.db.aiDisabled !== true) {
           try {
             const ai = require('../lib/ai');
             const out = await ai.chat({

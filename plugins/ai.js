@@ -294,7 +294,10 @@ async function runOwnerTool(ctx, typedText, tool, input) {
   }
 }
 
+const aiDisabled = () => store.db.aiDisabled === true;
+
 async function respond(ctx, prompt) {
+  if (aiDisabled()) return; // global kill switch: no AI, no tools, anywhere
   // AI audience mode: "private" means only the owner and sudo users get an answer.
   const aiMode = store.db.aiMode?.[ctx.jid] || 'group';
   if (aiMode === 'private' && !ctx.isOwner && !ctx.isSudo) return;
@@ -446,7 +449,9 @@ function resolveRequests(ctx, rest) {
 module.exports = {
   _triggerDecision: triggerDecision,
   _addressedPrompt: addressedPrompt,
+  _aiDisabled: aiDisabled,
   async onMessage(ctx) {
+    if (aiDisabled()) return; // discreet: name/continuity/DM triggers all silent
     const text = getText(ctx.msg.message).trim();
     if (!text || text.startsWith(ctx.config.prefix)) return;
 
@@ -480,12 +485,35 @@ module.exports = {
     {
       name: 'ai',
       cat: 'AI',
-      desc: 'AI in this chat: .ai private (only owner + sudo) / .ai group (anyone) / .ai on / .ai off / .ai clear. Owner + sudo can always just say "riri ..." — no .ai on needed',
+      desc: 'AI: .ai disable (global off everywhere) / .ai enable / .ai status; per chat .ai private / .ai group / .ai on / .ai off / .ai clear (owner + sudo)',
       async run(ctx) {
         if (!(ctx.isOwner || ctx.isSudo)) return ctx.reply('Only the owner or sudo users can switch the AI.');
         const sub = (ctx.args[0] || '').toLowerCase();
         const p = ctx.config.prefix;
 
+        if (sub === 'disable') {
+          store.db.aiDisabled = true;
+          pending.clear(); // queued AI tool requests die with the switch
+          store.saveNow();
+          return ctx.reply(`${config.aiName} is disabled globally. She will not answer in any chat, DM or group, and ${p}ask is off too. Bot commands still work. Turn her back on with ${p}ai enable.`);
+        }
+        if (sub === 'enable') {
+          store.db.aiDisabled = false;
+          store.saveNow();
+          const on = !!store.db.aiChats[ctx.jid];
+          return ctx.reply(`${config.aiName} is enabled globally again. This chat is ${on ? 'ON' : 'OFF'} (${p}ai on/off controls this chat).`);
+        }
+        if (sub === 'status') {
+          const on = !!store.db.aiChats[ctx.jid];
+          const mode = store.db.aiMode?.[ctx.jid] || 'group';
+          return ctx.reply(
+            `Global AI: ${aiDisabled() ? 'DISABLED' : 'ENABLED'}\nThis chat: ${on ? `ON (${mode})` : 'OFF'}\nProvider: ${config.aiProvider} (${config.aiModel})` +
+              `${config.aiKey ? '' : '\nAI_API_KEY is not set.'}\nUsage: ${p}ai disable | ${p}ai enable | ${p}ai status | ${p}ai private | ${p}ai group | ${p}ai on | ${p}ai off | ${p}ai clear`
+          );
+        }
+        if (aiDisabled() && ['on', 'private', 'group'].includes(sub)) {
+          return ctx.reply(`${config.aiName} is disabled globally, so she still will not answer here. Turn her back on first with ${p}ai enable.`);
+        }
         if (sub === 'on') {
           store.db.aiChats[ctx.jid] = true;
           store.saveNow();
@@ -529,8 +557,8 @@ module.exports = {
         const on = !!store.db.aiChats[ctx.jid];
         const mode = store.db.aiMode?.[ctx.jid] || 'group';
         await ctx.reply(
-          `${config.aiName} is ${on ? `ON (${mode})` : 'OFF'} in this chat.\nProvider: ${config.aiProvider} (${config.aiModel})` +
-            `${config.aiKey ? '' : '\nAI_API_KEY is not set.'}\nUsage: ${p}ai private | ${p}ai group | ${p}ai on | ${p}ai off | ${p}ai clear`
+          `Global AI: ${aiDisabled() ? 'DISABLED' : 'ENABLED'}\n${config.aiName} is ${on ? `ON (${mode})` : 'OFF'} in this chat.\nProvider: ${config.aiProvider} (${config.aiModel})` +
+            `${config.aiKey ? '' : '\nAI_API_KEY is not set.'}\nUsage: ${p}ai disable | ${p}ai enable | ${p}ai status | ${p}ai private | ${p}ai group | ${p}ai on | ${p}ai off | ${p}ai clear`
         );
       },
     },
@@ -570,6 +598,7 @@ module.exports = {
       cat: 'AI',
       desc: 'Ask the AI one question, even if it is off in this chat: .ask what is a blockchain',
       async run(ctx) {
+        if (aiDisabled()) return ctx.reply('AI is disabled on this bot.');
         if (!ctx.text) return ctx.reply(`Usage: ${ctx.config.prefix}ask <question>`);
         const cd = (globalThis.__askCd ||= new Map()); const k = ctx.sender; const left = 15000 - (Date.now() - (cd.get(k) || 0));
         if (left > 0 && !ctx.isOwner && !ctx.isSudo) return ctx.reply(`Slow down small — try again in ${Math.ceil(left / 1000)}s.`);
