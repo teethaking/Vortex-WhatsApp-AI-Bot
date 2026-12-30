@@ -485,6 +485,63 @@ require('../lib/updates');
     }
   }
 
+// Disk janitor (v3.2.8 ENOSPC): prunes caches oldest-first to caps, never
+// touches session/settings/code; ENOSPC retries once after cleanup.
+{
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const disk = require('../lib/disk');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-disk-'));
+  const mk = (rel, bytes, ageMs = 0) => {
+    const f = path.join(root, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, Buffer.alloc(bytes, 1));
+    const t = new Date(Date.now() - ageMs);
+    fs.utimesSync(f, t, t);
+    return f;
+  };
+  const H = 3600_000;
+  mk('tmp/old.mp4', 2048, 48 * H);           // crash leak: pruned by age
+  mk('tmp/fresh.mp4', 2048);                 // in-flight: kept
+  mk('tmp/anti/a1', 2048, 48 * H);           // anti-delete media: pruned
+  mk('session/data/songcache/old.mp3', 2048, 40 * 24 * H);
+  mk('session/data/songcache/new.mp3', 2048);
+  mk('session/data/db.json', 2048, 40 * 24 * H);   // settings: NEVER
+  mk('session/data/menu.jpg', 2048, 40 * 24 * H);  // NEVER
+  mk('session/creds.json', 2048, 40 * 24 * H);     // login: NEVER
+  mk('data/vo/old.bin', 2048, 48 * H);
+  mk('data/vo/index.json', 100, 48 * H);           // kept
+  mk('bin/ffmpeg.part', 2048, 48 * H);             // partial: pruned
+  mk('bin/ffmpeg', 2048, 48 * H);                  // working binary: kept
+  mk('bot.log', 2048, 40 * 24 * H);
+  mk('.env', 100, 40 * 24 * H);                    // NEVER
+  const r = disk.cleanup({ root });
+  assert.ok(r.freed >= 2048 * 5, `janitor must free cache bytes, freed ${r.freed}`);
+  for (const gone of ['tmp/old.mp4', 'tmp/anti/a1', 'session/data/songcache/old.mp3', 'data/vo/old.bin', 'bin/ffmpeg.part', 'bot.log'])
+    assert.ok(!fs.existsSync(path.join(root, gone)), `${gone} must be pruned`);
+  for (const kept of ['tmp/fresh.mp4', 'session/data/songcache/new.mp3', 'session/data/db.json', 'session/data/menu.jpg', 'session/creds.json', 'data/vo/index.json', 'bin/ffmpeg', '.env'])
+    assert.ok(fs.existsSync(path.join(root, kept)), `${kept} must survive cleanup`);
+  assert.ok(disk.isEnospc(Object.assign(new Error('write'), { code: 'ENOSPC' })));
+  assert.ok(disk.isEnospc(new Error('ENOSPC: no space left on device, write')));
+  assert.ok(!disk.isEnospc(new Error('boom')));
+  const { explain } = require('../lib/ytdlp');
+  assert.match(explain(new Error('ENOSPC: no space left on device, write')), /storage is full/);
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
+  // ENOSPC: cleanup + one retry, then clean error (never raw dump).
+  {
+    const disk = require('../lib/disk');
+    let calls = 0;
+    const ok = await disk.withDiskRetry(async () => { if (++calls === 1) throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }); return 'done'; });
+    assert.strictEqual(ok, 'done'); assert.strictEqual(calls, 2);
+    await assert.rejects(
+      disk.withDiskRetry(async () => { throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }); }),
+      /storage is full/
+    );
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

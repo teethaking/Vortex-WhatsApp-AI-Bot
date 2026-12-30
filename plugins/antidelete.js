@@ -16,7 +16,8 @@ fs.rmSync(CACHE_DIR, { recursive: true, force: true }); // cache never survives 
 fs.mkdirSync(CACHE_DIR, { recursive: true });
 
 const MAX_MESSAGES = 1500;
-const MAX_MEDIA_FILES = 100;
+const MAX_MEDIA_FILES = 40;
+const MAX_TOTAL_BYTES = 150 * 1024 * 1024; // byte cap: 100x20MB count cap alone could eat 2GB
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -39,6 +40,12 @@ function prune() {
   for (const [id, e] of cache) {
     if (cache.size <= MAX_MESSAGES && e.ts > cutoff) break; // oldest first, so we can stop here
     dropEntry(id);
+  }
+  let mediaBytes = 0;
+  for (const id of mediaIds) { const e = cache.get(id); if (e?.file) { try { mediaBytes += fs.statSync(e.file).size; } catch { /* gone */ } } }
+  while (mediaIds.length && mediaBytes > MAX_TOTAL_BYTES) {
+    const old = cache.get(mediaIds.shift());
+    if (old?.file) { try { mediaBytes -= fs.statSync(old.file).size; } catch { /* gone */ } fs.promises.unlink(old.file).catch(() => {}); old.file = null; }
   }
   while (mediaIds.length > MAX_MEDIA_FILES) {
     const old = cache.get(mediaIds.shift());

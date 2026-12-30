@@ -495,6 +495,7 @@ async function start() {
 
 healthServer();
 ensureBinaries();
+require('./lib/disk').startJanitor(); // prune caches hourly, aggressive when disk low (v3.2.8 ENOSPC)
 
 function boot() {
   start().catch((e) => {

@@ -1,6 +1,7 @@
 const actions = require('../lib/actions');
 const music = require('../lib/music');
 const store = require('../lib/store');
+const { withDiskRetry } = require('../lib/disk');
 const { findTrack } = music;
 const { URL_RE, getText } = require('../lib/utils');
 
@@ -57,7 +58,7 @@ async function adultDownload(ctx, url) {
   }
   const dest = ctx.isGroup ? ctx.sender : ctx.jid;
   try {
-    await actions.downloadVideo(ctx.sock, dest, url, undefined);
+    await withDiskRetry(() => actions.downloadVideo(ctx.sock, dest, url, undefined));
   } catch (e) {
     console.error('xvid download failed:', String(e.message).split('\n')[0]);
     if (privileged && !ctx.isGroup) await ctx.reply('could not fetch that one.').catch(() => {});
@@ -76,7 +77,7 @@ module.exports = {
         if (!url) return ctx.reply(`Usage: ${ctx.config.prefix}dl <link or video name>  (or reply to a message with a link)`);
         if (await adultDownload(ctx, url)) return;
         await ctx.reply('⬇️ Downloading...');
-        await actions.downloadVideo(ctx.sock, ctx.jid, url, ctx.msg);
+        await withDiskRetry(() => actions.downloadVideo(ctx.sock, ctx.jid, url, ctx.msg));
       },
     },
     {
@@ -133,7 +134,7 @@ module.exports = {
         if (!url) return ctx.reply(`Usage: ${ctx.config.prefix}audio <link or song name>`);
         if (actions.isXvid(url)) { await adultDownload(ctx, url); return; }
         await ctx.reply('🎧 Extracting audio...');
-        await actions.downloadAudio(ctx.sock, ctx.jid, url, ctx.msg);
+        await withDiskRetry(() => actions.downloadAudio(ctx.sock, ctx.jid, url, ctx.msg));
       },
     },
   ],
