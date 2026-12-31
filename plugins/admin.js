@@ -117,6 +117,30 @@ module.exports = {
       },
     },
 
+    // ---------- auto-read ----------
+    {
+      name: 'autoread',
+      aliases: ['readreceipts'],
+      cat: 'Owner',
+      desc: 'Auto-read incoming messages: .autoread on marks them read (phone notifications may stop), .autoread off = normal notifications, .autoread status (owner + sudo)',
+      async run(ctx) {
+        if (!(ctx.isOwner || ctx.isSudo)) return ctx.reply('Only the owner or sudo users can switch auto-read.');
+        const arg = (ctx.args[0] || 'status').toLowerCase();
+        if (arg === 'on' || arg === 'off') {
+          store.db.autoRead = arg === 'on';
+          store.saveNow();
+        } else if (arg !== 'status') {
+          return ctx.reply(`Usage: ${ctx.config.prefix}autoread on|off|status`);
+        }
+        return ctx.reply(
+          `Auto-read is *${store.db.autoRead === true ? 'ON' : 'OFF'}*.` +
+            (store.db.autoRead === true
+              ? `\nIncoming messages get marked read, so your phone may not notify. Turn it off with ${ctx.config.prefix}autoread off`
+              : `\nMessages stay unread until you open them, so notifications work normally. Turn it on with ${ctx.config.prefix}autoread on`)
+        );
+      },
+    },
+
     // ---------- sticker commands ----------
     {
       name: 'setcmd',

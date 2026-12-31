@@ -36,6 +36,7 @@ const updates = require('./lib/updates');
 const channelfollow = require('./lib/channelfollow');
 const store = require('./lib/store');
 const { shouldDropReaction } = require('./lib/reactions');
+const { autoreadEnabled, keysToMarkRead } = require('./lib/autoread');
 const pino = require('pino');
 const qrcode = require('qrcode-terminal');
 const config = require('./config');
@@ -338,6 +339,14 @@ async function start() {
     return res;
   };
 
+  // .autoread off (the default): drop every read-receipt call centrally, so
+  // no command/plugin path can mark messages read and kill phone notifications.
+  const rawReadMessages = sock.readMessages.bind(sock);
+  sock.readMessages = async (keys) => {
+    if (!autoreadEnabled() || !keys?.length) return undefined;
+    return rawReadMessages(keys);
+  };
+
   // relayMessage is used directly for server-side copies; remember those too so their retries can be answered
   const rawRelay = sock.relayMessage.bind(sock);
   sock.relayMessage = async (jid, message, opts = {}) => {
@@ -450,6 +459,9 @@ async function start() {
   });
 
   sock.ev.on('messages.upsert', async ({ messages, type, requestId }) => {
+    // .autoread on: mark fresh incoming chat messages read (gated above too).
+    const readKeys = keysToMarkRead(messages, type);
+    if (readKeys.length) sock.readMessages(readKeys).catch((e) => console.error('autoread failed:', e.message));
     for (const msg of messages) {
       msgcache.set(msg); // remember it (retries, emoji-save, statuses)
       if (!msg.key.fromMe) {

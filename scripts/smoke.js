@@ -618,6 +618,49 @@ require('../lib/updates');
     }
   }
 
+  // .autoread (v3.3.4): default off = nothing marked read (notifications
+  // normal); on = fresh incoming chat keys only, owner/sudo switch persisted.
+  {
+    const { autoreadEnabled, keysToMarkRead } = require('../lib/autoread');
+    const autoCmd = cmds.find((c) => c.name === 'autoread');
+    assert.ok(autoCmd && names.has('readreceipts'), '.autoread + alias must exist');
+    const replies = [];
+    const mkCtx = (args, isOwner = true) => ({
+      isOwner, isSudo: false, args, config: require('../config'),
+      reply: async (t) => { replies.push(t); },
+    });
+    const now = Date.now();
+    const batch = [
+      mk('ar1', 'hi', { remoteJid: '2348000000002@s.whatsapp.net', participant: undefined }),
+      mk('ar1', 'hi', { remoteJid: '2348000000002@s.whatsapp.net', participant: undefined }), // dupe
+      mk('ar2', 'mine', { fromMe: true }),
+      mk('ar3', 'status', { remoteJid: 'status@broadcast' }),
+      { ...mk('ar4', 'old'), messageTimestamp: Math.floor(now / 1000) - 3600 },
+    ].map((m) => ({ messageTimestamp: Math.floor(now / 1000), ...m }));
+    const before = store.db.autoRead;
+    try {
+      store.db.autoRead = false;
+      assert.strictEqual(autoreadEnabled(), false);
+      assert.deepStrictEqual(keysToMarkRead(batch, 'notify', now), [], 'off must mark nothing read');
+      await autoCmd.run(mkCtx(['status']));
+      assert.match(replies.at(-1), /Auto-read is \*OFF\*/);
+      await autoCmd.run(mkCtx(['on'], false));
+      assert.strictEqual(store.db.autoRead, false, 'non-owner must not enable autoread');
+      await autoCmd.run(mkCtx(['on']));
+      assert.strictEqual(store.db.autoRead, true);
+      assert.match(replies.at(-1), /Auto-read is \*ON\*/);
+      const keys = keysToMarkRead(batch, 'notify', now);
+      assert.strictEqual(keys.length, 1, 'only the fresh incoming DM key, deduped');
+      assert.strictEqual(keys[0].id, 'ar1');
+      assert.deepStrictEqual(keysToMarkRead(batch, 'append', now), [], 'history replays never marked');
+      await autoCmd.run(mkCtx(['off']));
+      assert.strictEqual(store.db.autoRead, false);
+    } finally {
+      store.db.autoRead = before;
+      store.saveNow();
+    }
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
