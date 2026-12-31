@@ -661,6 +661,56 @@ require('../lib/updates');
     }
   }
 
+
+  // .presence ghost mode (v3.3.5): default offline so phone notifications
+  // work; creds.update normalisation blocks Baileys' bare-presence bug.
+  {
+    const { presenceOnline, normalizeCredsUpdate, installGhostPresence } = require('../lib/presence');
+    const presCmd = cmds.find((c) => c.name === 'presence');
+    assert.ok(presCmd && names.has('ghost'), '.presence + .ghost alias must exist');
+    const me = { id: '2348000000001@s.whatsapp.net', name: 'Tee' };
+    assert.deepStrictEqual(normalizeCredsUpdate({ noiseKey: 1 }, me), { noiseKey: 1, me }, 'partial creds.update gets stored me');
+    assert.deepStrictEqual(normalizeCredsUpdate({ me: { name: 'New' } }, me), { me: { name: 'New' } }, 'real push-name update untouched');
+    const sentPresence = [];
+    const listeners = {};
+    const fakeSock = {
+      user: { id: me.id },
+      authState: { creds: { me } },
+      ev: { emit: (e, d) => { (listeners[e] ||= []).push(d); return true; }, on: () => {} },
+      sendPresenceUpdate: async (type, jid) => { sentPresence.push([type, jid]); },
+    };
+    const before = store.db.presenceOnline;
+    try {
+      store.db.presenceOnline = false;
+      assert.strictEqual(presenceOnline(), false, 'ghost is default');
+      installGhostPresence(fakeSock);
+      fakeSock.ev.emit('creds.update', { noiseKey: 2 });
+      assert.deepStrictEqual(listeners['creds.update'][0].me, me, 'emit normalised before Baileys listener');
+      await fakeSock.sendPresenceUpdate('available');
+      assert.deepStrictEqual(sentPresence, [], 'available dropped in ghost mode');
+      await fakeSock.sendPresenceUpdate('composing', 'x@s.whatsapp.net');
+      assert.deepStrictEqual(sentPresence, [['composing', 'x@s.whatsapp.net']], 'typing still shows during commands');
+      const replies = [];
+      const mkCtx = (args, isOwner = true) => ({
+        isOwner, isSudo: false, args, config: require('../config'), sock: fakeSock,
+        reply: async (t) => { replies.push(t); },
+      });
+      await presCmd.run(mkCtx(['on'], false));
+      assert.strictEqual(store.db.presenceOnline, false, 'non-owner must not flip presence');
+      await presCmd.run(mkCtx(['status']));
+      assert.match(replies.at(-1), /GHOST/);
+      await presCmd.run(mkCtx(['on']));
+      assert.strictEqual(store.db.presenceOnline, true);
+      await fakeSock.sendPresenceUpdate('available');
+      assert.ok(sentPresence.some(([t]) => t === 'available'), 'available passes when presence on');
+      await presCmd.run(mkCtx(['off']));
+      assert.strictEqual(store.db.presenceOnline, false);
+    } finally {
+      store.db.presenceOnline = before;
+      store.saveNow();
+    }
+  }
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

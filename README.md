@@ -174,6 +174,8 @@ Reply to a sticker with `.setcmd vv me`. From then on, whenever you (or a sudo u
 
 **Bot reactions.** The bot reacts in places like `.save` 💾, `.vote` ✅/❌ and games. `.reactions off` (owner or sudo, alias `.reaction`) stops every bot emoji reaction everywhere, so status/media saves stay discreet; `.reactions on` brings them back. The setting survives restarts.
 
+**Ghost presence.** The bot never shows as online/active by default, so your phone keeps notifying you (`.presence off` = ghost, `.presence on` = show online and phone notifications may stop, `.presence status`; owner or sudo). Typing still shows while a command runs.
+
 **Auto-read.** `.autoread on` (owner or sudo) marks fresh incoming chat messages as read, which can stop your phone notifying you. It is **off by default**: `.autoread off` keeps normal notifications, `.autoread status` shows the state. The setting survives restarts.
 
 **Group management** (admins, sudo, owner; the bot must be admin where it deletes or removes)

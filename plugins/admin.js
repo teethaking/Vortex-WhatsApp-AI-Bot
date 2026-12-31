@@ -141,6 +141,32 @@ module.exports = {
       },
     },
 
+
+    // ---------- presence / ghost mode ----------
+    {
+      name: 'presence',
+      aliases: ['ghost', 'online'],
+      cat: 'Owner',
+      desc: 'Bot online presence: .presence off (default, ghost) keeps phone notifications working, .presence on shows the bot online (phone may not notify), .presence status (owner + sudo)',
+      async run(ctx) {
+        if (!(ctx.isOwner || ctx.isSudo)) return ctx.reply('Only the owner or sudo users can switch bot presence.');
+        const arg = (ctx.args[0] || 'status').toLowerCase();
+        if (arg === 'on' || arg === 'off') {
+          store.db.presenceOnline = arg === 'on';
+          store.saveNow();
+          await ctx.sock.sendPresenceUpdate(arg === 'on' ? 'available' : 'unavailable').catch(() => {});
+        } else if (arg !== 'status') {
+          return ctx.reply(`Usage: ${ctx.config.prefix}presence on|off|status`);
+        }
+        return ctx.reply(
+          `Bot presence is *${store.db.presenceOnline === true ? 'ONLINE' : 'GHOST (offline)'}*.` +
+            (store.db.presenceOnline === true
+              ? `\nThe bot shows online, so your phone may not notify. Turn ghost back on with ${ctx.config.prefix}presence off`
+              : `\nThe bot never looks active, so phone notifications work normally. Show online with ${ctx.config.prefix}presence on`)
+        );
+      },
+    },
+
     // ---------- sticker commands ----------
     {
       name: 'setcmd',

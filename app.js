@@ -37,6 +37,7 @@ const channelfollow = require('./lib/channelfollow');
 const store = require('./lib/store');
 const { shouldDropReaction } = require('./lib/reactions');
 const { autoreadEnabled, keysToMarkRead } = require('./lib/autoread');
+const { installGhostPresence } = require('./lib/presence');
 const pino = require('pino');
 const qrcode = require('qrcode-terminal');
 const config = require('./config');
@@ -305,6 +306,9 @@ async function start() {
     cachedGroupMetadata: async (jid) => groupCache.get(jid),
   });
   current = sock;
+  // Ghost presence (default): never look like an active client, or WhatsApp
+  // suppresses phone notifications. See lib/presence.js (Baileys #2553).
+  installGhostPresence(sock);
 
   // Tag every outgoing message with an id we remember, so the bot never reacts to itself.
   const rawSend = sock.sendMessage.bind(sock);
