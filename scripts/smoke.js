@@ -294,6 +294,96 @@ require('../lib/updates');
     store.db.mode = prevMode;
   }
 
+  // 2027-01-02 GC report: Word Grid running in a group, people typed words
+  // and the bot never responded (and never deleted the guess). Root cause:
+  // private mode silenced every non-sudo guess. Now anyone in the chat may
+  // join/play a RUNNING game (guesses, .join, game command status), sudo or
+  // not - while starting a game and everything else stay owner/sudo in
+  // private mode. Sender may also arrive as an @lid id + participantAlt.
+  {
+    const { active: activeGames } = require('../lib/games/engine');
+    store.db.mode = 'private';
+    store.db.aiChats[G] = true; // Riri must still stay silent for strangers
+    const stranger = { participant: '998877665544@lid', participantAlt: '2348000000002@s.whatsapp.net' };
+    try {
+      // No game running: a stranger still cannot start one in private mode.
+      let before = sentMsgs.length;
+      await handler.handle(sock, mk('gcgrid0', '.grid', stranger));
+      assert.strictEqual(sentMsgs.length, before, 'stranger must not start a game in private mode');
+      assert.ok(!activeGames.get(G), 'no game started by stranger');
+
+      // Owner starts the grid in the GC.
+      await handler.handle(sock, mk('gcgrid1', '.grid', { participant: undefined, fromMe: true }));
+      const g = activeGames.get(G);
+      assert.ok(g && g.mod.id === 'grid', 'grid running in GC');
+      const answer = g.placed[0].word;
+
+      // Non-sudo @lid guess of a hidden word claims it: found message +
+      // board repost, guess deleted, score/mention under the phone number.
+      before = sentMsgs.length;
+      await handler.handle(sock, mk('gcgrid2', answer.toUpperCase() + '!', stranger));
+      const claimMsgs = sentMsgs.slice(before);
+      assert.ok(
+        claimMsgs.some((m) => (m.content.text || '').includes('found') && m.content.text.includes(answer.toUpperCase())),
+        'non-sudo guess must claim the word'
+      );
+      assert.ok(
+        claimMsgs.some((m) => m.content.delete && m.content.delete.id === 'gcgrid2'),
+        'claimed guess must be deleted in the GC'
+      );
+      assert.ok(
+        claimMsgs.some((m) => (m.content.mentions || []).includes('2348000000002@s.whatsapp.net')),
+        'mention must use the phone jid from participantAlt, not the @lid'
+      );
+      assert.strictEqual(store.db.gameScores[G]['2348000000002'].points, 10, 'score under phone number');
+
+      // Wrong guess from a stranger: silence, no delete (normal chat).
+      before = sentMsgs.length;
+      await handler.handle(sock, mk('gcgrid3', 'zzzzzz', stranger));
+      assert.strictEqual(sentMsgs.length, before, 'wrong guess stays silent');
+
+      // Stranger .grid / .join while running get an answer, not silence.
+      before = sentMsgs.length;
+      await handler.handle(sock, mk('gcgrid4', '.grid', stranger));
+      assert.ok(sentMsgs.length > before, 'stranger .grid during game must answer (already running)');
+      before = sentMsgs.length;
+      await handler.handle(sock, mk('gcgrid5', '.join', stranger));
+      assert.ok(
+        sentMsgs.slice(before).some((m) => (m.content.text || '').includes('already in')),
+        'stranger .join during open game must answer'
+      );
+
+      // Everything else stays private-silent for the stranger mid-game.
+      for (const [id, text] of [['gcgrid6', '.roast'], ['gcgrid7', 'riri hello'], ['gcgrid8', '.mute']]) {
+        before = sentMsgs.length;
+        await handler.handle(sock, mk(id, text, stranger));
+        assert.strictEqual(sentMsgs.length, before, `private mode still silent mid-game: ${text}`);
+      }
+      await handler.handle(sock, mk('gcgrid9', '.endgame', { participant: undefined, fromMe: true }));
+      assert.ok(!activeGames.get(G), 'grid cleaned up');
+
+      // Word Chain lobby: non-sudo can .join a running game in private mode.
+      await handler.handle(sock, mk('gcwcg1', '.wcg', { participant: undefined, fromMe: true }));
+      const wcg = activeGames.get(G);
+      assert.ok(wcg && wcg.mod.id === 'wcg', 'wcg lobby open');
+      before = sentMsgs.length;
+      await handler.handle(sock, mk('gcwcg2', '.join', stranger));
+      assert.ok(
+        sentMsgs.slice(before).some((m) => (m.content.text || '').includes('joined')),
+        'non-sudo must join wcg lobby in private mode'
+      );
+      assert.ok(wcg.players.has('2348000000002@s.whatsapp.net'), 'wcg player keyed by phone jid');
+      await handler.handle(sock, mk('gcwcg3', '.endgame', { participant: undefined, fromMe: true }));
+      assert.ok(!activeGames.get(G), 'wcg cleaned up');
+    } finally {
+      delete store.db.aiChats[G];
+      delete store.db.gameScores[G];
+      store.db.mode = prevMode;
+      const g = activeGames.get(G);
+      if (g) g.end();
+    }
+  }
+
   // Exact 2027-01-02 screenshot: self-chat Word Grid, guesses "rise"/"run"
   // quoting the board. Riri answered both unspawned (board quote counted as
   // reply-continuity). Wrong guesses must stay totally silent, even with

@@ -36,6 +36,7 @@ const gameCmd = (id, aliases, desc) => ({
   aliases,
   desc,
   public: true,
+  game: true, // join/play allowed for anyone while a game runs, even private mode
   async run(ctx) {
     if (id === 'wcg') {
       const g = active.get(ctx.jid);
@@ -72,9 +73,13 @@ module.exports = {
       name: 'join',
       desc: 'Join a Word Chain lobby',
       public: true,
+      game: true,
       async run(ctx) {
         const g = active.get(ctx.jid);
-        if (!g || !g.mod.join) return ctx.reply('There is no game to join right now.');
+        if (!g) return ctx.reply('There is no game to join right now.');
+        // Open games (grid/wordle/hangman/...) need no lobby: joining is
+        // just playing, so say so instead of looking broken.
+        if (!g.mod.join) return ctx.reply(`You're already in — *${g.mod.title}* is open to everyone here. ${g.mod.how}`);
         return g.mod.join(g, ctx);
       },
     },
@@ -82,6 +87,7 @@ module.exports = {
       name: 'leave',
       desc: 'Leave a Word Chain lobby',
       public: true,
+      game: true,
       async run(ctx) {
         const g = active.get(ctx.jid);
         if (!g || !g.mod.leave) return ctx.reply('There is no game to leave.');
@@ -93,6 +99,7 @@ module.exports = {
       aliases: ['stopgame'],
       desc: 'Stop the running game (host, group admin or owner)',
       public: true,
+      game: true,
       async run(ctx) {
         const g = active.get(ctx.jid);
         if (!g) return ctx.reply('No game is running here.');

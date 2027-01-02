@@ -205,7 +205,7 @@ Owner only: `.setpp` `.setbio` `.block` `.unblock` `.afk reason` `.exportsession
 
 ## Games 🎮
 
-Anyone in the chat can play (in private mode only the owner/sudo, like every command). One game runs per chat, any number of players.
+Anyone in the chat can play. In private mode only the owner/sudo can start a game, but once one is running anyone in that chat can join and play it (guesses, `.join`), sudo or not. One game runs per chat, any number of players.
 
 | Command | Game |
 |---|---|
