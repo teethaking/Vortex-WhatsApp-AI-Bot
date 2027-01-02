@@ -41,7 +41,8 @@ async function spotifyQuery(url) {
 
 /**
  * Adult-site download (.xv, reconciled with the old hidden .xvid):
- * enabled by default (XV_ENABLED=false disables), owner/sudo only,
+ * on by default, persisted in-chat .xv on|off|status switch
+ * (owner/sudo), XV_ENABLED=false in env is a hard-off over it,
  * private chats only — groups
  * are refused, never redirected to DM. Bare media, no caption/branding,
  * short errors in chat, full errors in logs. Strangers in public mode
@@ -85,7 +86,27 @@ async function adultDownload(ctx, url) {
 
 const pendingKey = (ctx) => `${ctx.jid}|${ctx.sender}`;
 
+const xvStatus = (ctx) =>
+  `xv is *${xv.enabled() ? 'ON' : 'OFF'}*` +
+  (!xv.envEnabled()
+    ? ' (hard-off: XV_ENABLED=false in env — the in-chat switch cannot override it)'
+    : xv.switchOn() ? '' : ` (switched off — turn on with ${ctx.config.prefix}xv on)`) +
+  `. usage: ${ctx.config.prefix}xv <xvideos.com link> or ${ctx.config.prefix}xv <search words>, then reply with a number within 2 minutes. switch: ${ctx.config.prefix}xv on|off|status. owner/sudo, private chat only, max ${xv.maxMb()}MB, 480p. 18+ only — whatsapp ban risk is yours.`;
+
 async function runXv(ctx) {
+  const input = ctx.text.trim();
+  // In-chat switch: .xv on|off|status (owner/sudo, private chat,
+  // persisted; XV_ENABLED=false in env stays a hard-off over it).
+  if (/^(on|off|status)$/i.test(input)) {
+    if (!(ctx.isOwner || ctx.isSudo)) {
+      if (!ctx.isGroup) await ctx.reply('owner/sudo only.').catch(() => {});
+      return;
+    }
+    if (ctx.isGroup) return ctx.reply('private chat only.');
+    const arg = input.toLowerCase();
+    if (arg === 'on' || arg === 'off') xv.setSwitch(arg === 'on');
+    return ctx.reply(xvStatus(ctx));
+  }
   const refusal = xv.permissionRefusal(ctx);
   if (refusal) {
     // Explicit .xv: owner/sudo always hear why; strangers only in DM
@@ -95,11 +116,8 @@ async function runXv(ctx) {
     }
     return;
   }
-  const input = ctx.text.trim();
-  if (!input || /^(on|off|status|help)$/i.test(input)) {
-    return ctx.reply(
-      `xv is ON (enabled by default). usage: ${ctx.config.prefix}xv <xvideos.com link> or ${ctx.config.prefix}xv <search words>, then reply with a number within 2 minutes. owner/sudo, private chat only, max ${xv.maxMb()}MB, 480p. 18+ only — whatsapp ban risk is yours. set XV_ENABLED=false in env to turn it off.`
-    );
+  if (!input || /^help$/i.test(input)) {
+    return ctx.reply(xvStatus(ctx));
   }
   const link = findUrl(ctx);
   if (link) return xvDownload(ctx, link);
@@ -138,7 +156,7 @@ module.exports = {
       // owner/sudo + private chat only (lib/xv.js permissionRefusal).
       name: 'xv',
       aliases: ['xvid'],
-      desc: 'XVideos search/download (owner/sudo, private chat only): .xv <link or search words>, reply with a number',
+      desc: 'XVideos search/download (owner/sudo, private chat only): .xv <link or search words>, reply with a number; .xv on|off|status switch',
       run: runXv,
     },
     {
@@ -183,5 +201,5 @@ module.exports = {
     xv.clearPending(pendingKey(ctx));
     await xvDownload(ctx, pick.url);
   },
-  _test: { adultDownload, runXv, xvDownload },
+  _test: { adultDownload, runXv, xvDownload, xvStatus },
 };

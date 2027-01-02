@@ -7,6 +7,7 @@ const config = require('../config');
 const { getText } = require('../lib/utils');
 const { num, getTargets, guard, isAdmin } = require('../lib/group');
 const { parseDuration, formatDuration } = require('../lib/time');
+const { active: activeGames } = require('../lib/games/engine');
 const { isFactualQuestion, needsCurrent, fetchGrounding } = require('../lib/knowledge');
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -164,13 +165,23 @@ function contextInfoOf(ctx) {
  *   for owner/sudo either (they can still just say "riri ..."). After a
  *   restart the registry is empty, so replying to an old Riri message
  *   needs the name prefix once.
+ * - Only Riri's OWN replies count for continuity, not every bot message:
+ *   quoting a game board/menu/download is not replying to Riri (sent.js
+ *   tracks ririIds separately; Tee, 2027-01-02: grid guesses "rise"/"run"
+ *   quoted the board in self-chat and Riri answered unspawned).
+ * - While ANY game is active in the chat, plain text is game input (grid /
+ *   wordle / hangman / scramble / trivia / word-chain guesses), never an AI
+ *   trigger: no continuity, no DM answer-everything. Only an explicit
+ *   "riri ..." (or the .ask command) spawns her mid-game.
  */
 function triggerDecision(ctx, text) {
   const privileged = !!(ctx.isOwner || ctx.isSudo);
   const bots = botNumsOf(ctx.sock);
   const mentioned = contextInfoOf(ctx).mentionedJid || [];
   const taggedBot = mentioned.some((j) => bots.includes(num(j)));
-  const repliedRiri = !!ctx.quoted?.stanzaId && sent.has(ctx.quoted.stanzaId);
+  const repliedRiri = !!ctx.quoted?.stanzaId && sent.hasRiri(ctx.quoted.stanzaId);
+  const game = activeGames.get(ctx.jid);
+  const gameActive = !!game && !game.over;
   const repliedBot = repliedRiri;
   // Owner/sudo may put the @tag before the name: "@234... riri good".
   const nameText =
@@ -181,14 +192,16 @@ function triggerDecision(ctx, text) {
     !ctx.isGroup &&
     (bots.includes(num(ctx.jid)) || (!!config.ownerNumber && num(ctx.jid) === config.ownerNumber));
   // Owner/sudo quoting Riri keeps the conversation going, name or not - but
-  // only in groups and self-chat, never in a DM with another person.
-  const continuity = privileged && repliedRiri && (!!ctx.isGroup || isSelfChat);
+  // only in groups and self-chat, never in a DM with another person, and
+  // never mid-game: a plain guess must not spawn her.
+  const continuity = privileged && repliedRiri && (!!ctx.isGroup || isSelfChat) && !gameActive;
   return {
     privileged,
     taggedBot,
     repliedRiri,
     repliedBot,
     isSelfChat,
+    gameActive,
     startsWithName,
     continuity,
     trigger: startsWithName || continuity,
@@ -206,6 +219,7 @@ function addressedPrompt(ctx, text) {
     return rest || 'hi';
   }
   if (d.continuity) return text; // owner/sudo replying to Riri: whole message is the prompt
+  if (d.gameActive) return null; // mid-game plain text is a guess, not for Riri
   if (!ctx.isGroup && !ctx.fromMe) return text; // private chats: answer everything
   return null;
 }
@@ -218,6 +232,7 @@ async function askOwner(ctx, reqs, name) {
     { text: `I need ${config.ownerName}'s permission for that. I've asked, please wait a bit.` },
     { quoted: ctx.msg }
   );
+  sent.addRiri(note?.key?.id);
   for (const r of reqs) r.botMsgId = note?.key?.id;
 
   let where = 'a private chat';
@@ -303,7 +318,7 @@ async function respond(ctx, prompt) {
   if (aiMode === 'private' && !ctx.isOwner && !ctx.isSudo) return;
   const name = ctx.msg.pushName || num(ctx.sender);
   let userText = `${name}: ${prompt}`;
-  if (ctx.quoted && !sent.has(ctx.quoted.stanzaId)) {
+  if (ctx.quoted && !sent.hasRiri(ctx.quoted.stanzaId)) {
     const q = getText(ctx.quoted.message).trim();
     if (q) userText += `\n[replying to a message that says: "${q.slice(0, 500)}"]`;
   }
@@ -416,7 +431,8 @@ async function respond(ctx, prompt) {
   } else if (toolAlreadyReplied()) {
     history.push({ role: 'assistant', content: '(Done - the output was sent to the chat.)' });
   } else if (reply) {
-    await ctx.sock.sendMessage(ctx.jid, { text: reply }, { quoted: ctx.msg });
+    const sentMsg = await ctx.sock.sendMessage(ctx.jid, { text: reply }, { quoted: ctx.msg });
+    sent.addRiri(sentMsg?.key?.id); // only Riri's own replies feed continuity
     history.push({ role: 'assistant', content: reply });
   }
 
@@ -462,6 +478,9 @@ module.exports = {
     // non-privileged tag/reply without the name, my name later in the
     // sentence, or a legacy .aichat flag never triggers me.
     const decision = triggerDecision(ctx, text);
+    // Mid-game, plain text belongs to the game. Only explicit "riri ..."
+    // spawns her; .ask is a command and never reaches this listener.
+    if (decision.gameActive && !decision.startsWithName) return;
     if (ctx.isGroup && !decision.trigger) return;
     if (!decision.bypassAiOn && !store.db.aiChats[ctx.jid]) return;
 
@@ -477,7 +496,10 @@ module.exports = {
       await respond(ctx, prompt);
     } catch (e) {
       console.error('AI error:', e.message);
-      if (config.aiKey) await ctx.reply(`I'm having trouble thinking right now. Try again in a bit.`).catch(() => {});
+      if (config.aiKey) {
+        const errMsg = await ctx.reply(`I'm having trouble thinking right now. Try again in a bit.`).catch(() => null);
+        sent.addRiri(errMsg?.key?.id);
+      }
     }
   },
 

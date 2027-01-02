@@ -88,7 +88,8 @@ require('../lib/updates');
 {
   const aiPlugin = require('../plugins/ai');
   const sent = require('../lib/sent');
-  sent.add('RIRI_MSG_1'); // a message Riri actually sent
+  sent.addRiri('RIRI_MSG_1'); // a message Riri actually sent
+  sent.add('BOARD_MSG_1'); // a bot message that is NOT Riri (game board/menu)
   const BOT = '2349067275925@s.whatsapp.net';
   const OWNER = '2349067275925@s.whatsapp.net'; // bot runs on Tee's number
   const OTHER_DM = '2348000000001@s.whatsapp.net'; // DM with another person
@@ -99,6 +100,8 @@ require('../lib/updates');
   const replyTo = (participant) => ({ quoted: { participant, stanzaId: 'x1', message: { conversation: 'hi' } } });
   // Reply to an actual Riri-sent message.
   const replyToRiri = () => ({ quoted: { participant: BOT, stanzaId: 'RIRI_MSG_1', message: { conversation: 'hi' } } });
+  // Reply to a bot-sent game board (known bot message, not Riri-sent).
+  const replyToBoard = () => ({ quoted: { participant: BOT, stanzaId: 'BOARD_MSG_1', message: { imageMessage: { caption: 'Word Grid' } } } });
   const cases = [
     // [ctx extras, text, trigger, bypassAiOn]
     [{ isOwner: true, ...tag(BOT) }, 'riri good @2349067275925', true, true],
@@ -131,6 +134,12 @@ require('../lib/updates');
     [{ isSudo: true, isGroup: false, jid: OTHER_DM, ...replyToRiri() }, 'and then?', false, false],
     [{ isOwner: true, isGroup: false, jid: OTHER_DM, fromMe: true }, 'riri what do you think', true, true], // explicit name still triggers
     [{ isGroup: false, jid: OTHER_DM, fromMe: false, ...replyToRiri() }, 'nothing you', false, false], // non-privileged DM reply
+    // Quoting a bot-sent game board is NOT replying to Riri (2027-01-02:
+    // grid guesses "rise"/"run" quoted the board in self-chat, Riri answered).
+    [{ isOwner: true, isGroup: false, jid: BOT, fromMe: true, ...replyToBoard() }, 'rise', false, false],
+    [{ isOwner: true, isGroup: false, jid: BOT, fromMe: true, ...replyToBoard() }, 'run', false, false],
+    [{ isOwner: true, ...replyToBoard() }, 'rise', false, false], // group board quote
+    [{ isSudo: true, ...replyToBoard() }, 'run', false, false],
   ];
   for (const [extra, text, trigger, bypass] of cases) {
     const d = aiPlugin._triggerDecision({ ...base, ...extra }, text);
@@ -156,6 +165,50 @@ require('../lib/updates');
     aiPlugin._addressedPrompt({ ...base, isOwner: true, isGroup: false, jid: BOT, fromMe: true }, 'note to self'),
     null
   ); // self-chat, no reply, no name: silent
+  assert.strictEqual(
+    aiPlugin._addressedPrompt({ ...base, isOwner: true, isGroup: false, jid: BOT, fromMe: true, ...replyToBoard() }, 'rise'),
+    null
+  ); // quoting the grid board with a guess: silent
+
+  // Mid-game (any game active in the chat): plain guesses never spawn Riri -
+  // no continuity even quoting her own message, no DM answer-everything.
+  // Only explicit "riri ..." (or .ask, a command) gets through.
+  const { active: activeGames } = require('../lib/games/engine');
+  const gameChats = [base.jid, BOT, OTHER_DM];
+  try {
+    for (const jid of gameChats) activeGames.set(jid, { over: false });
+    const selfCtx = { ...base, isOwner: true, isGroup: false, jid: BOT, fromMe: true };
+    for (const guess of ['rise', 'run']) {
+      assert.strictEqual(aiPlugin._triggerDecision({ ...selfCtx, ...replyToBoard() }, guess).trigger, false, `grid guess ${guess} must not trigger`);
+      assert.strictEqual(aiPlugin._addressedPrompt({ ...selfCtx, ...replyToBoard() }, guess), null, `grid guess ${guess} must not prompt`);
+      assert.strictEqual(aiPlugin._triggerDecision({ ...selfCtx, ...replyToRiri() }, guess).continuity, false, 'no continuity mid-game');
+      assert.strictEqual(aiPlugin._addressedPrompt({ ...selfCtx, ...replyToRiri() }, guess), null, 'no continuity prompt mid-game');
+      assert.strictEqual(aiPlugin._triggerDecision({ ...base, isOwner: true, ...replyToRiri() }, guess).trigger, false, 'group guess must not trigger');
+      // DM with another person, .ai on would answer everything - not mid-game.
+      assert.strictEqual(
+        aiPlugin._addressedPrompt({ ...base, isGroup: false, jid: OTHER_DM, fromMe: false }, guess),
+        null,
+        'DM guess must not prompt mid-game'
+      );
+    }
+    // Explicit name still spawns her mid-game, everywhere.
+    assert.strictEqual(aiPlugin._triggerDecision(selfCtx, 'riri rise').trigger, true, 'explicit riri mid-game');
+    assert.strictEqual(aiPlugin._addressedPrompt(selfCtx, 'riri rise'), 'rise');
+    assert.strictEqual(aiPlugin._triggerDecision({ ...base, isOwner: true }, 'riri run').trigger, true, 'explicit riri in group mid-game');
+    assert.strictEqual(
+      aiPlugin._addressedPrompt({ ...base, isGroup: false, jid: OTHER_DM, fromMe: false }, 'riri run'),
+      'run',
+      'explicit riri in DM mid-game'
+    );
+  } finally {
+    for (const jid of gameChats) activeGames.delete(jid);
+  }
+  // Game over: continuity works again.
+  assert.strictEqual(
+    aiPlugin._triggerDecision({ ...base, isOwner: true, isGroup: false, jid: BOT, fromMe: true, ...replyToRiri() }, 'nothing you').continuity,
+    true,
+    'continuity returns after the game'
+  );
 }
 
 // One response per message (v3.0.1): redelivered messages are handled once,
@@ -239,6 +292,49 @@ require('../lib/updates');
     delete store.db.groupCfg[G];
     delete store.db.aiChats[G];
     store.db.mode = prevMode;
+  }
+
+  // Exact 2027-01-02 screenshot: self-chat Word Grid, guesses "rise"/"run"
+  // quoting the board. Riri answered both unspawned (board quote counted as
+  // reply-continuity). Wrong guesses must stay totally silent, even with
+  // .ai on in the self-chat.
+  {
+    const { active: activeGames } = require('../lib/games/engine');
+    const sentReg = require('../lib/sent');
+    const SELF = '2349067275925@s.whatsapp.net';
+    const selfMsg = (id, text, quotedId) => ({
+      key: { remoteJid: SELF, id, fromMe: true },
+      pushName: 'Tee',
+      message: quotedId
+        ? { extendedTextMessage: { text, contextInfo: { stanzaId: quotedId, participant: SELF, quotedMessage: { imageMessage: { caption: 'Word Grid' } } } } }
+        : { conversation: text },
+    });
+    store.db.aiChats[SELF] = true;
+    try {
+      let boardId = null;
+      for (let attempt = 0; attempt < 20 && !boardId; attempt++) {
+        await handler.handle(sock, selfMsg(`grid-start-${attempt}`, '.grid'));
+        const g = activeGames.get(SELF);
+        assert.ok(g && g.mod.id === 'grid', 'grid must start in self-chat');
+        if (g.placed.some((p) => ['rise', 'run'].includes(p.word))) {
+          await handler.handle(sock, selfMsg(`grid-end-${attempt}`, '.endgame'));
+          continue; // rise/run must be wrong guesses for this test
+        }
+        boardId = `out${sentMsgs.length}`; // fake sock id of the board message
+        sentReg.add(boardId); // app.js tags every bot send; board is not Riri
+      }
+      assert.ok(boardId, 'could not build a grid without rise/run placed');
+      const before = sentMsgs.length;
+      await handler.handle(sock, selfMsg('grid-guess-rise', 'rise', boardId));
+      await handler.handle(sock, selfMsg('grid-guess-run', 'run', boardId));
+      assert.strictEqual(sentMsgs.length, before, 'grid guesses rise/run must not spawn Riri (or anything)');
+      await handler.handle(sock, selfMsg('grid-end-final', '.endgame'));
+      assert.ok(!activeGames.get(SELF), 'grid cleaned up');
+    } finally {
+      delete store.db.aiChats[SELF];
+      const g = activeGames.get(SELF);
+      if (g) g.end();
+    }
   }
 
   // .play proxy fallback (v3.0.4): unconfigured proxy must fail cleanly so
@@ -412,7 +508,8 @@ require('../lib/updates');
 
 
   // .xv (v3.3.8, replaces hidden .xvid v3.2.6; v3.3.9 menu + on by
-  // default): XV_ENABLED unset = enabled, false disables; listed in the
+  // default; v3.3.10 in-chat .xv on|off|status switch, env hard-off):
+  // XV_ENABLED unset = enabled, false disables; listed in the
   // menu for everyone, using it owner/sudo + private only, strict URL
   // parser, content filter, search top-5 + 2-min numbered reply,
   // mock download (no live adult fetch).
@@ -545,7 +642,55 @@ require('../lib/updates');
       assert.strictEqual(downloads.length, 0);
       assert.throws(() => actions.assertXvidAllowed('https://www.xvideos.com/video1/x'), (e) => e.silent === true);
 
+      // In-chat switch (v3.3.10): default ON, persisted, owner/sudo
+      // private only; env false stays hard-off over the switch.
+      const store = require('../lib/store');
+      assert.strictEqual(store.db.xvOn, true, 'xv switch defaults ON');
       config.xvEnabled = true;
+      m = mkCtx({ isOwner: true, text: 'status' });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('xv is *ON*'), 'status reports ON by default');
+      // Stranger cannot flip it; group owner cannot either.
+      m = mkCtx({ text: 'off' });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('owner/sudo only'));
+      assert.strictEqual(store.db.xvOn, true, 'stranger cannot switch xv off');
+      m = mkCtx({ isOwner: true, isGroup: true, jid: '120363000000000000@g.us', text: 'off' });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('private chat only'));
+      assert.strictEqual(store.db.xvOn, true, 'group cannot switch xv');
+      // Sudo switches off: persisted, downloads/search/number replies stop.
+      m = mkCtx({ isSudo: true, text: 'off' });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('xv is *OFF*'));
+      assert.strictEqual(store.db.xvOn, false, 'switch persisted in store');
+      assert.strictEqual(xvlib.enabled(), false);
+      m = mkCtx({ isOwner: true });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('.xv on'), 'owner told how to switch back on');
+      assert.strictEqual(downloads.length, 0, 'no download while switched off');
+      xvlib.setPending(`${m.ctx.jid}|${m.ctx.sender}`, parsed);
+      const numOff = mkCtx({ isOwner: true });
+      numOff.ctx.msg = { message: { conversation: '1' } };
+      await downloadPlugin.onMessage(numOff.ctx);
+      assert.strictEqual(downloads.length, 0, 'number reply dead while switched off');
+      xvlib.clearPending(`${m.ctx.jid}|${m.ctx.sender}`);
+      // Owner switches back on.
+      m = mkCtx({ isOwner: true, text: 'on' });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('xv is *ON*'));
+      assert.strictEqual(store.db.xvOn, true);
+      assert.strictEqual(xvlib.enabled(), true);
+      // Env hard-off wins even with switch ON, and status says so.
+      config.xvEnabled = false;
+      assert.strictEqual(xvlib.enabled(), false, 'XV_ENABLED=false hard-off over switch');
+      m = mkCtx({ isOwner: true, text: 'on' });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('hard-off'), 'status names the env hard-off');
+      assert.strictEqual(xvlib.enabled(), false, 'in-chat on cannot beat env hard-off');
+      config.xvEnabled = true;
+      assert.strictEqual(xvlib.enabled(), true, 'env restored + switch on = enabled');
+
       // Generic paths (Riri/sticker/.audio fallthrough) refuse adult hosts
       // even when enabled — .xv private path is the only way in.
       assert.throws(() => actions.assertXvidAllowed('https://www.xvideos.com/video1/x'), (e) => e.silent === true);
@@ -606,6 +751,7 @@ require('../lib/updates');
       xvlib.downloadAndSend = realDownloadAndSend;
       xvlib.searchXv = realSearch;
       config.xvEnabled = true; // back to default
+      require('../lib/store').db.xvOn = true;
     }
 
     // Mock exec download: temp dir created + cleaned, size cap, one-at-a-time.

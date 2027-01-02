@@ -19,9 +19,10 @@ module.exports = {
   stickerAuthor: process.env.STICKER_AUTHOR || ownerName,
   autoSaveViewOnce: process.env.AUTO_SAVE_VIEWONCE === 'true',
   maxMb: Number(process.env.MAX_MB) || 60,
-  // .xv (XVideos search/download): ON by default (XV_ENABLED unset = true);
-  // XV_ENABLED=false (or 0/no/off) disables it. Owner/sudo, private chats
-  // only. XV_MAX_MB caps the sent file (default 100).
+  // .xv (XVideos search/download): ON by default (XV_ENABLED unset = true),
+  // plus a persisted in-chat .xv on|off switch (store.db.xvOn).
+  // XV_ENABLED=false (or 0/no/off) is a hard-off over the switch.
+  // Owner/sudo, private chats only. XV_MAX_MB caps the sent file (100).
   xvEnabled: !/^(false|0|no|off)$/i.test((process.env.XV_ENABLED || '').trim()),
   xvMaxMb: Number(process.env.XV_MAX_MB) || 100,
   xvTimeoutMs: Number(process.env.XV_TIMEOUT_MS) || 600_000,

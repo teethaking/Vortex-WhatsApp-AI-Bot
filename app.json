@@ -64,7 +64,7 @@
       "required": false
     },
     "XV_ENABLED": {
-      "description": ".xv (XVideos search/download, 18+, owner/sudo private chat only) is enabled by default and listed in the menu. Set false to disable it.",
+      "description": ".xv (XVideos search/download, 18+, owner/sudo private chat only) is on by default with an in-chat .xv on|off switch. Set false for a hard-off.",
       "value": "true",
       "required": false
     },

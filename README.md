@@ -18,7 +18,7 @@ WhatsApp AI bot by Tobe, built on Baileys 7. It has an AI assistant (Riri) that 
 | `.yts <query>` | Top YouTube results with duration, views and links |
 | `.lyrics <song>` | Full lyrics (lrclib.net) |
 | `.dl <name or link>` · `.audio <name or link>` | Video or mp3 from a link, or from the top YouTube hit for a name |
-| `.xv <link or search words>` | XVideos search/download (18+): top 5 results, reply with a number to download. Enabled by default and listed in the menu, but owner/sudo in private chat only (groups refused); queries/results suggesting minors, non-consent or hidden cameras are blocked. Set `XV_ENABLED=false` in env to disable it, `XV_MAX_MB` caps the sent file (default 100) |
+| `.xv <link or search words>` | XVideos search/download (18+): top 5 results, reply with a number to download. On by default and listed in the menu, but owner/sudo in private chat only (groups refused); `.xv on|off|status` is the persisted in-chat switch, and `XV_ENABLED=false` in env is a hard-off over it. Queries/results suggesting minors, non-consent or hidden cameras are blocked. `XV_MAX_MB` caps the sent file (default 100) |
 
 Riri can also send songs and downloads on request. How `.play` finds a song: YouTube search, then download with yt-dlp (kept up to date automatically). If YouTube blocks the server, it falls back to SoundCloud so you still get the track. For the best results on servers add YouTube cookies (see below). Songs longer than `MAX_SONG_MINUTES` (default 20) are skipped.
 
@@ -110,7 +110,7 @@ Set `DATABASE_URL` to any Postgres connection string (Neon, Supabase, Railway, H
 | `.toimg` | Reply to a sticker to get a PNG |
 | `.dl <link>` | Download a video (YouTube, TikTok, Instagram, Facebook, X, Reddit, Pinterest...). Aliases: `.tiktok` `.insta` `.fb` `.twitter` `.reddit` `.pin` |
 | `.audio <link>` | Link to mp3 |
-| `.xv <link or search words>` | XVideos search/download, 18+, owner/sudo private chat only (on by default; `XV_ENABLED=false` disables) |
+| `.xv <link or search words>` | XVideos search/download, 18+, owner/sudo private chat only (on by default; `.xv on|off|status` switch, `XV_ENABLED=false` hard-off) |
 | `.spotify <track link>` | Send a Spotify track as audio |
 | `.play <song>` | Play any song (see Songs and downloads above) |
 | `.vv` | Reply to a view-once to save it in the chat. `.vv me` sends it to your own DM |
@@ -249,7 +249,7 @@ The owner and sudo users can always reach her by starting a message with her nam
 
 **Global AI switch.** `.ai disable` (owner or sudo) turns the AI off everywhere — no name triggers, reply continuity, DM answers, `.ask`, or AI tools in any chat; bot commands still work normally. `.ai enable` turns her back on, `.ai status` shows the global and per-chat state. The setting survives restarts. Per-chat `.ai on/off/private/group` still applies underneath it. Then, in a chat where she is on:
 
-- In groups, people must start the message with `riri ...`; tagging the owner/bot, replying to Riri, mentioning her name later in a sentence, or the legacy `.aichat` flag does not trigger her. In private chats it answers every message when `.ai on` is set.
+- In groups, people must start the message with `riri ...`; tagging the owner/bot, replying to Riri, mentioning her name later in a sentence, or the legacy `.aichat` flag does not trigger her. In private chats it answers every message when `.ai on` is set. While a game is running in a chat, plain text is game input (guesses) and never triggers her — only `riri ...` or `.ask` does; quoting a game board is not replying to Riri.
 - It chats like a person and keeps a short memory of the conversation (`.ai clear` resets it). `.ask <question>` works even when it is off in that chat (but not while globally disabled).
 - It can send a song, download a video or audio from a link, and send a voice note. Example: "riri download this song burna boy last last".
 
