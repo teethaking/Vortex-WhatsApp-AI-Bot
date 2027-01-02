@@ -1,6 +1,7 @@
 FROM node:20-slim
 
-RUN apt-get update  && apt-get install -y --no-install-recommends ffmpeg ca-certificates  && rm -rf /var/lib/apt/lists/*
+# ffmpeg + yt-dlp for .play/.dl/.xv (bootstrap also fetches standalone builds on panels without them)
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg yt-dlp ca-certificates && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 ENV NODE_ENV=production

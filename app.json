@@ -62,6 +62,16 @@
     "AI_API_KEY": {
       "description": "API key for the AI assistant (optional).",
       "required": false
+    },
+    "XV_ENABLED": {
+      "description": "true enables .xv (XVideos search/download, 18+, owner/sudo private chat only). Leave false to keep it off.",
+      "value": "false",
+      "required": false
+    },
+    "XV_MAX_MB": {
+      "description": "Max file size in MB .xv will send.",
+      "value": "100",
+      "required": false
     }
   }
 }

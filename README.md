@@ -46,7 +46,7 @@ Upload the project (or the zip), set the start command to `npm start` (or `node 
 
 ### Heroku
 
-Fork this repo, then create an app from it (the `app.json` and `heroku.yml` are included, it builds with Docker and installs ffmpeg). Set `SESSION_ID` and `OWNER_NUMBER`. The bot answers a health check on `PORT`, so a web dyno stays up.
+Fork this repo, then create an app from it (the `app.json` and `heroku.yml` are included, it builds with Docker and installs ffmpeg + yt-dlp). Set `SESSION_ID` and `OWNER_NUMBER`. The bot answers a health check on `PORT`, so a web dyno stays up.
 
 ### Railway
 

@@ -1,6 +1,6 @@
 const actions = require('../lib/actions');
 const music = require('../lib/music');
-const store = require('../lib/store');
+const xv = require('../lib/xv');
 const { withDiskRetry } = require('../lib/disk');
 const { findTrack } = music;
 const { URL_RE, getText } = require('../lib/utils');
@@ -40,30 +40,81 @@ async function spotifyQuery(url) {
 }
 
 /**
- * Adult-site download, discreet end to end (tee dec 29): off by default,
- * owner opts in with .xvid on. No menu entry, no "downloading" text, bare
- * media with no caption/branding, group requests land in the requester's
- * DM (never the group), failures silent in chat. Private mode already
- * silences strangers for every command in the handler.
- * Returns true when the url was adult (handled here, whatever happened).
+ * Adult-site download (.xv, reconciled with the old hidden .xvid):
+ * env-gated (XV_ENABLED), owner/sudo only, private chats only — groups
+ * are refused, never redirected to DM. Bare media, no caption/branding,
+ * short errors in chat, full errors in logs. Strangers in public mode
+ * still get a short refusal here because .xv is an explicit command;
+ * the .dl adult path below stays silent for them (discreet).
+ */
+async function xvDownload(ctx, url) {
+  const valid = xv.validateXvUrl(url);
+  if (!valid) {
+    await ctx.reply('only https xvideos.com links work here.').catch(() => {});
+    return;
+  }
+  if (xv.urlBlocked(valid)) {
+    await ctx.reply('that one is blocked.').catch(() => {});
+    return;
+  }
+  try {
+    await xv.downloadAndSend(ctx.sock, ctx.jid, valid);
+  } catch (e) {
+    console.error('xv download failed:', e.stderr || e.stack || e.message);
+    await ctx.reply(xv.shortError(e)).catch(() => {});
+  }
+}
+
+/**
+ * .dl/.audio with an adult link: same gate as .xv, no bypass and no
+ * duplicate downloader. Returns true when the url was adult (handled).
+ * Non-privileged or group requests: silent in groups, short refusal in
+ * DM only for owner/sudo (so the feature stays invisible to others).
  */
 async function adultDownload(ctx, url) {
   if (!actions.isXvid(url)) return false;
-  const privileged = ctx.isOwner || ctx.isSudo;
-  if (store.db.xvidDownload !== true) {
-    // Only the owner, only in DM, gets a hint. Everyone else: silence,
-    // so nobody can tell the feature exists on a bot that has it off.
-    if (privileged && !ctx.isGroup) await ctx.reply('that download is off on this bot. .xvid on to enable it (18+ only, whatsapp ban risk is yours).').catch(() => {});
+  const refusal = xv.permissionRefusal(ctx);
+  if (refusal) {
+    if ((ctx.isOwner || ctx.isSudo) && !ctx.isGroup) await ctx.reply(refusal).catch(() => {});
     return true;
   }
-  const dest = ctx.isGroup ? ctx.sender : ctx.jid;
-  try {
-    await withDiskRetry(() => actions.downloadVideo(ctx.sock, dest, url, undefined));
-  } catch (e) {
-    console.error('xvid download failed:', String(e.message).split('\n')[0]);
-    if (privileged && !ctx.isGroup) await ctx.reply('could not fetch that one.').catch(() => {});
-  }
+  await xvDownload(ctx, url);
   return true;
+}
+
+const pendingKey = (ctx) => `${ctx.jid}|${ctx.sender}`;
+
+async function runXv(ctx) {
+  const refusal = xv.permissionRefusal(ctx);
+  if (refusal) {
+    // Explicit .xv: owner/sudo always hear why; strangers only in DM
+    // when it is enabled (off = invisible, same as before).
+    if ((ctx.isOwner || ctx.isSudo) || (xv.enabled() && !ctx.isGroup)) {
+      await ctx.reply(refusal).catch(() => {});
+    }
+    return;
+  }
+  const input = ctx.text.trim();
+  if (!input || /^(on|off|status|help)$/i.test(input)) {
+    return ctx.reply(
+      `xv is ON (XV_ENABLED). usage: ${ctx.config.prefix}xv <xvideos.com link> or ${ctx.config.prefix}xv <search words>, then reply with a number within 2 minutes. owner/sudo, private chat only, max ${xv.maxMb()}MB, 480p. 18+ only — whatsapp ban risk is yours. set XV_ENABLED=false in env to turn it off.`
+    );
+  }
+  const link = findUrl(ctx);
+  if (link) return xvDownload(ctx, link);
+  // Search words.
+  if (xv.isBlockedContent(input)) return ctx.reply('that search is blocked.');
+  let results;
+  try {
+    results = await xv.searchXv(input);
+  } catch (e) {
+    console.error('xv search failed:', e.stack || e.message);
+    return ctx.reply('search failed. try again.');
+  }
+  if (!results.length) return ctx.reply('no results for that.');
+  xv.setPending(pendingKey(ctx), results);
+  const lines = results.map((r, i) => `${i + 1}. ${r.title}${r.duration ? ` (${r.duration})` : ''}\n${r.url}`);
+  return ctx.reply(`${lines.join('\n\n')}\n\nreply with a number (1-${results.length}) within 2 minutes to download.`);
 }
 
 module.exports = {
@@ -81,36 +132,13 @@ module.exports = {
       },
     },
     {
-      // Hidden, never in menu/help. Owner: .xvid on|off|status.
-      // Anyone (public mode / owner+sudo in private): .xvid <link>, and
-      // only while the owner has it on. Same discreet path as .dl.
-      name: 'xvid',
-      aliases: [],
+      // .xv replaces the old hidden .xvid (kept as alias, same gate).
+      // Hidden from menu unless XV_ENABLED and owner/sudo (general.js).
+      name: 'xv',
+      aliases: ['xvid'],
       hidden: true,
-      desc: 'owner toggle',
-      async run(ctx) {
-        const arg = (ctx.args[0] || '').toLowerCase();
-        const privileged = ctx.isOwner || ctx.isSudo;
-        if (arg === 'on' || arg === 'off' || arg === 'status' || !arg) {
-          if (!ctx.isOwner) return; // silent: feature stays invisible
-          if (arg === 'on' || arg === 'off') {
-            store.db.xvidDownload = arg === 'on';
-            store.save();
-          }
-          const on = store.db.xvidDownload === true;
-          const text = on
-            ? 'xvid download is ON. .dl <xvideos link> works, lands in DM, nothing in menu. 18+ only — whatsapp can ban this number for adult content, that risk is yours. .xvid off to stop it.'
-            : 'xvid download is OFF (default). .xvid on to enable it — 18+ only, whatsapp ban risk is yours.';
-          // Confirmation to the owner's DM, never announced in a group.
-          if (ctx.isGroup) await ctx.sock.sendMessage(ctx.sender, { text }).catch(() => {});
-          else await ctx.reply(text);
-          return;
-        }
-        const url = findUrl(ctx);
-        if (!url) return; // silent
-        if (await adultDownload(ctx, url)) return;
-        if (privileged && !ctx.isGroup) await ctx.reply('that is not a supported link for this. use .dl for normal links.');
-      },
+      desc: 'XVideos search/download (owner/sudo, private chat only): .xv <link or search words>, reply with a number',
+      run: runXv,
     },
     {
       name: 'spotify',
@@ -138,5 +166,21 @@ module.exports = {
       },
     },
   ],
-  _test: { adultDownload },
+  /**
+   * Numbered reply to a .xv search list. Only the same owner/sudo user,
+   * same private chat, within 2 minutes; anything else is ignored so
+   * plain numbers in normal chat/games are never hijacked.
+   */
+  async onMessage(ctx) {
+    if (ctx.isGroup || !(ctx.isOwner || ctx.isSudo) || !xv.enabled()) return;
+    const text = getText(ctx.msg.message).trim();
+    if (!/^[1-5]$/.test(text)) return;
+    const results = xv.takePending(pendingKey(ctx));
+    if (!results) return;
+    const pick = results[Number(text) - 1];
+    if (!pick) return;
+    xv.clearPending(pendingKey(ctx));
+    await xvDownload(ctx, pick.url);
+  },
+  _test: { adultDownload, runXv, xvDownload },
 };

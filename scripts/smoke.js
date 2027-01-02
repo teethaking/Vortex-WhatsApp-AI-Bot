@@ -411,77 +411,224 @@ require('../lib/updates');
   }
 
 
-  // Adult download gate (v3.2.6): hidden, OFF by default, owner opt-in,
-  // discreet (no menu, no chat text, DM delivery, silent failures).
+  // .xv (v3.3.8, replaces hidden .xvid v3.2.6): env-gated OFF by default,
+  // owner/sudo + private only, strict URL parser, content filter,
+  // search top-5 + 2-min numbered reply, mock download (no live adult fetch).
   {
-    const store = require('../lib/store');
+    const fs = require('fs');
+    const config = require('../config');
     const actions = require('../lib/actions');
+    const xvlib = require('../lib/xv');
     const { attempts } = require('../lib/ytdlp');
-    const xv = cmds.find((c) => c.name === 'xvid');
-    assert.ok(xv && xv.hidden === true, 'xvid must exist and stay hidden');
+    const xvCmd = cmds.find((c) => c.name === 'xv');
+    assert.ok(xvCmd && xvCmd.hidden === true, 'xv must exist and stay hidden by default');
+    assert.ok((xvCmd.aliases || []).includes('xvid'), 'xvid stays as alias, not a duplicate command');
+    assert.ok(!cmds.some((c) => c.name === 'xvid'), 'old xvid command must be gone');
     const { _buildSections } = require('../plugins/general');
-    for (const isOwner of [true, false]) {
-      const listed = _buildSections({ commands: handler.commands, isOwner }).flatMap((s) => s.cmds.map((c) => c.name));
-      assert.ok(!listed.includes('xvid'), `xvid leaked into menu (isOwner=${isOwner})`);
-    }
-    assert.ok(actions.isXvid('https://www.xvideos.com/video1/x'));
+    const listedFor = (over) => _buildSections({ commands: handler.commands, isOwner: false, isSudo: false, ...over })
+      .flatMap((s) => s.cmds.map((c) => c.name));
+    config.xvEnabled = false;
+    assert.ok(!listedFor({ isOwner: true }).includes('xv'), 'xv leaked into menu while disabled');
+    config.xvEnabled = true;
+    assert.ok(!listedFor({}).includes('xv'), 'xv leaked into menu for stranger while enabled');
+    assert.ok(listedFor({ isOwner: true }).includes('xv'), 'xv should show in owner menu when enabled');
+    assert.ok(listedFor({ isSudo: true }).includes('xv'), 'xv should show in sudo menu when enabled');
+    config.xvEnabled = false;
+
+    // URL validation (URL parser, https, xvideos.com + subdomains only)
+    assert.ok(xvlib.validateXvUrl('https://www.xvideos.com/video123/adult-woman'));
+    assert.ok(xvlib.validateXvUrl('https://xvideos.com/video123/x'));
+    assert.ok(xvlib.validateXvUrl('https://m.xvideos.com/video123/x'));
+    assert.strictEqual(xvlib.validateXvUrl('http://www.xvideos.com/video123/x'), null, 'http refused');
+    assert.strictEqual(xvlib.validateXvUrl('https://xvideos.es/video123/x'), null, 'country domain refused for .xv');
+    assert.strictEqual(xvlib.validateXvUrl('https://evilxvideos.com/video123/x'), null);
+    assert.strictEqual(xvlib.validateXvUrl('https://xvideos.com.evil.com/video123/x'), null);
+    assert.strictEqual(xvlib.validateXvUrl('https://www.xvideos.com@evil.com/video123/x'), null);
+    assert.strictEqual(xvlib.validateXvUrl('https://user:pass@www.xvideos.com/video123/x'), null, 'credentials refused');
+    assert.strictEqual(xvlib.validateXvUrl('https://www.xvideos.com:8443/video123/x'), null, 'explicit port refused');
+    assert.strictEqual(xvlib.validateXvUrl('not a url'), null);
+    assert.strictEqual(xvlib.validateXvUrl('https://www.youtube.com/watch?v=x'), null);
+    // detection for .dl gating stays broad (country domains gated, not bypassed)
     assert.ok(actions.isXvid('https://xvideos.es/video1/x'));
     assert.ok(!actions.isXvid('https://evilxvideos.com/video1/x'));
-    assert.ok(!actions.isXvid('https://xvideos.com.evil.com/video1/x'));
     assert.deepStrictEqual(attempts(['https://www.xvideos.com/video1/x']).map((a) => a.label), ['plain'], 'adult site must never get cookies');
 
-    const realDownload = actions.downloadVideo;
-    const calls = [];
-    actions.downloadVideo = async (sock, jid, url, quoted) => { calls.push({ jid, url, quoted }); };
+    // Content filter: minors / non-consent / hidden camera, incl. coded forms
+    for (const bad of [
+      'teen girl', 'schoolgirl', 'school-girl uniform', 'sch00lgirl', '16yo', '17 years old',
+      'underage', 'barely legal', 'young girl', 'loli', 'forced', 'rape', 'non-consensual',
+      'passed out drunk', 'hidden camera', 'hiddencam', 'spy cam', 'upskirt', 'voyeur',
+      'secretly recorded', 'leaked video', 'stepdaughter',
+    ]) assert.ok(xvlib.isBlockedContent(bad), `filter must block: ${bad}`);
+    for (const ok of ['adult woman 25 years old', 'milf next door', 'amateur couple', '18+ verified adults']) {
+      assert.ok(!xvlib.isBlockedContent(ok), `filter must allow: ${ok}`);
+    }
+    assert.ok(xvlib.urlBlocked('https://www.xvideos.com/video1/hidden-camera-in-room'));
+    assert.ok(!xvlib.urlBlocked('https://www.xvideos.com/video1/adult-woman-at-home'));
+
+    // Search parsing + filtering (fixture HTML, no live fetch)
+    const fixture = `
+      <div class="thumb-block"><a href="/video111/adult-woman-one" title="Adult Woman One"><img alt="x"></a>
+      <span class="duration">12 min</span></div>
+      <div class="thumb-block"><a href="/video222/teen-girl" title="Teen Girl">x</a>
+      <span class="duration">5 min</span></div>
+      <div class="thumb-block"><a href="/video333/hidden-cam" title="Something">x</a>
+      <span class="duration">5 min</span></div>
+      <div class="thumb-block"><a href="/video444/adult-couple" title="Adult Couple &amp; Friends">x</a>
+      <span class="duration">8:30</span></div>
+      <div class="thumb-block"><a href="/video111/adult-woman-one" title="Adult Woman One">x</a></div>
+      <div class="thumb-block"><a href="/profiles/someone" title="Profile">x</a></div>`;
+    const parsed = xvlib.parseSearchResults(fixture);
+    assert.strictEqual(parsed.length, 2, 'blocked + duplicate + profile results filtered');
+    assert.strictEqual(parsed[0].title, 'Adult Woman One');
+    assert.strictEqual(parsed[0].duration, '12 min');
+    assert.strictEqual(parsed[0].url, 'https://www.xvideos.com/video111/adult-woman-one');
+    assert.strictEqual(parsed[1].title, 'Adult Couple & Friends');
+
+    // Pending list expiry (2 minutes)
+    xvlib.setPending('k', parsed, 1_000_000);
+    assert.strictEqual(xvlib.takePending('k', 1_000_000 + 119_000).length, 2);
+    assert.strictEqual(xvlib.takePending('k', 1_000_000 + 121_000), null, 'list expires after 2 min');
+    xvlib.clearPending('k');
+
+    // yt-dlp args: arg array, no shell, exact safety flags
+    const args = xvlib.downloadArgs('https://www.xvideos.com/video1/x', '/tmp/xv/video.%(ext)s', '/bin/ffmpeg');
+    assert.ok(args.includes('--no-playlist'));
+    assert.ok(args.some((a) => a.includes('height<=480') && a.includes('ext=mp4')), 'mp4 <=480p format');
+    assert.ok(args.includes('--merge-output-format') && args.includes('mp4'));
+    assert.ok(args.includes('--max-filesize') && args.includes(`${xvlib.maxMb()}M`));
+    assert.strictEqual(args[args.length - 2], '--');
+    assert.strictEqual(args[args.length - 1], 'https://www.xvideos.com/video1/x');
+
+    // Permissions + command flow with mocked download/search
+    const downloadPlugin = require('../plugins/download');
+    const realDownloadAndSend = xvlib.downloadAndSend;
+    const realSearch = xvlib.searchXv;
+    const downloads = [];
+    xvlib.downloadAndSend = async (sock, jid, url) => { downloads.push({ jid, url }); };
+    xvlib.searchXv = async () => parsed;
     const mkCtx = (over) => {
-      const replies = []; const dms = [];
-      return { replies, dms, ctx: {
-        text: 'https://www.xvideos.com/video1/x', args: [], quoted: null,
+      const replies = [];
+      return { replies, ctx: {
+        text: 'https://www.xvideos.com/video111/adult-woman-one', args: [], quoted: null,
         jid: '2348000000001@s.whatsapp.net', sender: '2348000000001@s.whatsapp.net',
-        isGroup: false, isOwner: false, isSudo: false, config: require('../config'),
-        sock: { sendMessage: async (to, c) => dms.push({ to, c }) },
-        reply: async (t) => replies.push(t), msg: {}, ...over,
+        isGroup: false, isOwner: false, isSudo: false, config,
+        sock: { sendMessage: async () => {} },
+        reply: async (t) => replies.push(t), msg: { message: { conversation: '' } }, ...over,
       } };
     };
     try {
-      store.db.xvidDownload = false;
-      assert.throws(() => actions.assertXvidAllowed('https://www.xvideos.com/video1/x'), (e) => e.silent === true);
-      // Stranger, off: total silence, no download.
-      let m = mkCtx({});
-      await cmds.find((c) => c.name === 'dl').run(m.ctx);
-      assert.deepStrictEqual(m.replies, [], 'disabled adult .dl must be silent for strangers');
-      assert.strictEqual(calls.length, 0);
-      // Non-owner cannot turn it on, and hears nothing.
-      m = mkCtx({ args: ['on'], text: 'on' });
-      await xv.run(m.ctx);
-      assert.strictEqual(store.db.xvidDownload, false);
-      assert.deepStrictEqual(m.replies, []);
-      // Owner turns it on from a group: confirmation goes to owner DM only.
-      m = mkCtx({ args: ['on'], text: 'on', isOwner: true, isGroup: true, jid: '120363000000000000@g.us' });
-      await xv.run(m.ctx);
-      assert.strictEqual(store.db.xvidDownload, true);
-      assert.deepStrictEqual(m.replies, [], 'toggle must not announce in group');
-      assert.strictEqual(m.dms.length, 1);
-      assert.strictEqual(m.dms[0].to, m.ctx.sender);
-      // Enabled, group request: media to requester DM, no chat text, no quote.
-      m = mkCtx({ isGroup: true, jid: '120363000000000000@g.us' });
-      await cmds.find((c) => c.name === 'dl').run(m.ctx);
-      assert.deepStrictEqual(m.replies, [], 'adult download must not post chat text');
-      assert.strictEqual(calls.length, 1);
-      assert.strictEqual(calls[0].jid, m.ctx.sender, 'group adult request must land in DM');
-      assert.strictEqual(calls[0].quoted, undefined);
-      // Enabled failure, stranger: silent.
-      actions.downloadVideo = async () => { throw new Error('boom'); };
+      // Disabled (default): owner hears why, stranger hears nothing, no download.
+      config.xvEnabled = false;
+      let m = mkCtx({ isOwner: true });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('XV_ENABLED'), 'owner told how to enable');
       m = mkCtx({});
+      await xvCmd.run(m.ctx);
+      assert.deepStrictEqual(m.replies, [], 'disabled .xv silent for strangers');
+      assert.strictEqual(downloads.length, 0);
+      assert.throws(() => actions.assertXvidAllowed('https://www.xvideos.com/video1/x'), (e) => e.silent === true);
+
+      config.xvEnabled = true;
+      // Generic paths (Riri/sticker/.audio fallthrough) refuse adult hosts
+      // even when enabled — .xv private path is the only way in.
+      assert.throws(() => actions.assertXvidAllowed('https://www.xvideos.com/video1/x'), (e) => e.silent === true);
+      // Enabled but stranger: refused, no download.
+      m = mkCtx({});
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('owner/sudo only'));
+      assert.strictEqual(downloads.length, 0);
+      // Enabled, owner, group: refused (never DM-redirected).
+      m = mkCtx({ isOwner: true, isGroup: true, jid: '120363000000000000@g.us' });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('private chat only'));
+      assert.strictEqual(downloads.length, 0);
+      // .dl adult link in group: silent, no download, no DM redirect.
+      m = mkCtx({ isOwner: true, isGroup: true, jid: '120363000000000000@g.us' });
       await cmds.find((c) => c.name === 'dl').run(m.ctx);
-      assert.deepStrictEqual(m.replies, [], 'adult failure must be silent for strangers');
-      // Owner off again.
-      m = mkCtx({ args: ['off'], text: 'off', isOwner: true });
-      await xv.run(m.ctx);
-      assert.strictEqual(store.db.xvidDownload, false);
+      assert.deepStrictEqual(m.replies, [], 'group adult .dl silent');
+      assert.strictEqual(downloads.length, 0);
+      // Owner DM link: downloads to that private chat.
+      m = mkCtx({ isOwner: true });
+      await xvCmd.run(m.ctx);
+      assert.strictEqual(downloads.length, 1);
+      assert.strictEqual(downloads[0].jid, m.ctx.jid);
+      // Sudo DM blocked-content link: refused before download.
+      m = mkCtx({ isSudo: true, text: 'https://www.xvideos.com/video9/hidden-camera' });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('blocked'));
+      assert.strictEqual(downloads.length, 1);
+      // Blocked search query: refused, search never runs.
+      let searched = false;
+      xvlib.searchXv = async () => { searched = true; return parsed; };
+      m = mkCtx({ isOwner: true, text: 'teen girl' });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('blocked'));
+      assert.strictEqual(searched, false);
+      // Search -> numbered list -> reply "2" downloads result 2.
+      xvlib.searchXv = async () => parsed;
+      m = mkCtx({ isOwner: true, text: 'adult couple' });
+      await xvCmd.run(m.ctx);
+      assert.ok(m.replies[0].includes('1. Adult Woman One (12 min)'));
+      assert.ok(m.replies[0].includes('2. Adult Couple'));
+      const pick = mkCtx({ isOwner: true });
+      pick.ctx.msg = { message: { conversation: '2' } };
+      await downloadPlugin.onMessage(pick.ctx);
+      assert.strictEqual(downloads.length, 2);
+      assert.strictEqual(downloads[1].url, parsed[1].url);
+      // List consumed: another "2" does nothing.
+      await downloadPlugin.onMessage(pick.ctx);
+      assert.strictEqual(downloads.length, 2);
+      // Stranger number reply never downloads.
+      xvlib.setPending(`${m.ctx.jid}|2348000000099@s.whatsapp.net`, parsed);
+      const stranger = mkCtx({ sender: '2348000000099@s.whatsapp.net' });
+      stranger.ctx.msg = { message: { conversation: '1' } };
+      await downloadPlugin.onMessage(stranger.ctx);
+      assert.strictEqual(downloads.length, 2);
+      xvlib.clearPending(`${m.ctx.jid}|2348000000099@s.whatsapp.net`);
     } finally {
-      actions.downloadVideo = realDownload;
-      store.db.xvidDownload = false;
+      xvlib.downloadAndSend = realDownloadAndSend;
+      xvlib.searchXv = realSearch;
+      config.xvEnabled = false;
+    }
+
+    // Mock exec download: temp dir created + cleaned, size cap, one-at-a-time.
+    {
+      config.xvEnabled = true;
+      const sent = [];
+      let seenDir = null;
+      const fakeExec = async (bin, argv, timeout) => {
+        assert.ok(!String(bin).includes(' '), 'execFile binary, no shell string');
+        assert.ok(timeout > 0, 'timeout set');
+        const out = argv[argv.indexOf('-o') + 1];
+        seenDir = require('path').dirname(out);
+        fs.writeFileSync(out.replace('%(ext)s', 'mp4'), Buffer.alloc(1024, 1));
+        return '';
+      };
+      const r = await xvlib.downloadAndSend(null, '2348@s.whatsapp.net',
+        'https://www.xvideos.com/video111/adult-woman-one',
+        { execFile: fakeExec, sendMessage: async (to, c) => sent.push({ to, c }) });
+      assert.strictEqual(sent.length, 1);
+      assert.strictEqual(sent[0].c.mimetype, 'video/mp4');
+      assert.ok(r.sizeMb < 1);
+      assert.ok(seenDir && !fs.existsSync(seenDir), 'temp dir deleted after success');
+      // Oversize file rejected + cleaned.
+      const bigExec = async (bin, argv) => {
+        const out = argv[argv.indexOf('-o') + 1];
+        seenDir = require('path').dirname(out);
+        const f = out.replace('%(ext)s', 'mp4');
+        const fd = fs.openSync(f, 'w');
+        fs.ftruncateSync(fd, (xvlib.maxMb() + 1) * 1024 * 1024);
+        fs.closeSync(fd);
+        return '';
+      };
+      await assert.rejects(
+        xvlib.downloadAndSend(null, '2348@s.whatsapp.net', 'https://www.xvideos.com/video111/x',
+          { execFile: bigExec, sendMessage: async () => { throw new Error('must not send'); } }),
+        /over limit/
+      );
+      assert.ok(!fs.existsSync(seenDir), 'temp dir deleted after failure');
+      config.xvEnabled = false;
     }
   }
 
