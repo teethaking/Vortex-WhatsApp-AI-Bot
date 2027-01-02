@@ -1166,6 +1166,54 @@ require('../lib/updates');
   assert.ok(g.over, 'game ends on completion');
 }
 
+{
+  // WCG dictionary update (v3.3.14): modern / Nigerian / slang / proper
+  // nouns people type in a GC were rejected as "not in my dictionary"
+  // (the base list is older British spelling, no capitalised words).
+  const words = require('../lib/words');
+  const { EXTRA_WORDS } = require('../lib/words-extra');
+  const accepted = [
+    // modern tech / social
+    'whatsapp', 'instagram', 'tiktok', 'youtube', 'wifi', 'offline', 'bluetooth',
+    'signup', 'app', 'selfie', 'emoji', 'meme', 'hashtag', 'viral', 'screenshot',
+    'voicenote', 'airpods', 'smartphone', 'influencer', 'livestream', 'podcast',
+    'crypto', 'bitcoin', 'ethereum', 'blockchain', 'fintech', 'opay', 'palmpay',
+    'transfer', 'airtime', 'recharge', 'generator', 'inverter',
+    // calendar / proper nouns (lowercased by the game before checking)
+    'monday', 'friday', 'sunday', 'january', 'february', 'december', 'christmas',
+    'africa', 'nigeria', 'nigerian', 'lagos', 'abuja', 'kaduna', 'enugu', 'hausa',
+    'yoruba', 'igbo', 'spanish', 'arabic',
+    // American spellings
+    'center', 'behavior', 'favorite', 'color', 'theater', 'organization',
+    'traveling', 'travelling', 'cancelled', 'cancelling',
+    // slang / contractions people actually type
+    'vibes', 'bestie', 'homie', 'shawty', 'situationship', 'ghosting', 'simping',
+    'fomo', 'yolo', 'lol', 'bruh', 'rizz', 'aura', 'lowkey', 'dont', 'cant', 'gonna',
+    // Nigerian food / pidgin / everyday
+    'jollof', 'suya', 'garri', 'egusi', 'amala', 'fufu', 'akara', 'ewedu', 'zobo',
+    'kunu', 'kilishi', 'shawarma', 'indomie', 'wahala', 'abeg', 'oya', 'chai',
+    'owambe', 'agbada', 'kaftan', 'gele', 'sapa', 'japa', 'agbero', 'danfo', 'keke',
+    'okada', 'jamb', 'waec', 'nysc', 'corper', 'hostel', 'roommate',
+    // entertainment
+    'anime', 'manga', 'cosplay', 'afrobeats', 'amapiano', 'wizkid', 'davido',
+    'arsenal', 'chelsea', 'liverpool', 'barcelona', 'afcon', 'worldcup',
+  ];
+  for (const w of accepted) assert.ok(words.isWord(w), `dictionary must accept ${w}`);
+  for (const w of ['zzzzzz', 'asdfgh', 'qwertyui', 'blorple', 'snizzlefrax']) {
+    assert.ok(!words.isWord(w), `dictionary must still reject gibberish ${w}`);
+  }
+  assert.ok(words.dictionarySize > 107000, 'dictionary grew past the old ~106k');
+  // extra list hygiene: lowercase alpha only, no duplicates, no profanity/slurs
+  assert.strictEqual(new Set(EXTRA_WORDS).size, EXTRA_WORDS.length, 'no duplicate extra words');
+  assert.ok(EXTRA_WORDS.every((w) => /^[a-z]+$/.test(w)), 'extra words are lowercase alpha');
+  const rude = ['fuck', 'shit', 'bitch', 'bastard', 'asshole', 'dick', 'pussy', 'cock', 'nigga', 'nigger', 'porn'];
+  assert.ok(!EXTRA_WORDS.some((w) => rude.includes(w)), 'no profanity/slurs added');
+  // answers still come from the clean common list, never from extras
+  const common = new Set(require('../assets/words.json').common);
+  assert.ok(![...common].some((w) => rude.includes(w)), 'common answers stay clean');
+  for (let i = 0; i < 200; i++) assert.ok(common.has(words.pickBetween(4, 10)), 'picked answer is a common word');
+}
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

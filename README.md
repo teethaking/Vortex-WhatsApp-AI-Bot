@@ -209,7 +209,7 @@ Anyone in the chat can play. In private mode only the owner/sudo can start a gam
 
 | Command | Game |
 |---|---|
-| `.wcg` | Word Chain: say a word starting with the last letter of the previous one. 60s lobby (`.join`), host starts early with `.wcg go`. Timeouts eliminate you, last player wins |
+| `.wcg` | Word Chain: say a word starting with the last letter of the previous one. 60s lobby (`.join`), host starts early with `.wcg go`. Timeouts eliminate you, last player wins. Dictionary covers modern, Nigerian and slang words too |
 | `.wordle [4-7]` | Word Guess: everyone shares one hidden word and the 🟩🟨⬛ board |
 | `.hangman` | Guess letters (or the whole word) together |
 | `.scramble [rounds]` | Race to unscramble words |
