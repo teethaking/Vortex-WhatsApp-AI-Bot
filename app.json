@@ -64,8 +64,8 @@
       "required": false
     },
     "XV_ENABLED": {
-      "description": "true enables .xv (XVideos search/download, 18+, owner/sudo private chat only). Leave false to keep it off.",
-      "value": "false",
+      "description": ".xv (XVideos search/download, 18+, owner/sudo private chat only) is enabled by default and listed in the menu. Set false to disable it.",
+      "value": "true",
       "required": false
     },
     "XV_MAX_MB": {

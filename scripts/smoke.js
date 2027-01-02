@@ -411,9 +411,11 @@ require('../lib/updates');
   }
 
 
-  // .xv (v3.3.8, replaces hidden .xvid v3.2.6): env-gated OFF by default,
-  // owner/sudo + private only, strict URL parser, content filter,
-  // search top-5 + 2-min numbered reply, mock download (no live adult fetch).
+  // .xv (v3.3.8, replaces hidden .xvid v3.2.6; v3.3.9 menu + on by
+  // default): XV_ENABLED unset = enabled, false disables; listed in the
+  // menu for everyone, using it owner/sudo + private only, strict URL
+  // parser, content filter, search top-5 + 2-min numbered reply,
+  // mock download (no live adult fetch).
   {
     const fs = require('fs');
     const config = require('../config');
@@ -421,19 +423,33 @@ require('../lib/updates');
     const xvlib = require('../lib/xv');
     const { attempts } = require('../lib/ytdlp');
     const xvCmd = cmds.find((c) => c.name === 'xv');
-    assert.ok(xvCmd && xvCmd.hidden === true, 'xv must exist and stay hidden by default');
+    assert.ok(xvCmd && !xvCmd.hidden, 'xv must exist and be listed in the menu');
     assert.ok((xvCmd.aliases || []).includes('xvid'), 'xvid stays as alias, not a duplicate command');
     assert.ok(!cmds.some((c) => c.name === 'xvid'), 'old xvid command must be gone');
     const { _buildSections } = require('../plugins/general');
     const listedFor = (over) => _buildSections({ commands: handler.commands, isOwner: false, isSudo: false, ...over })
       .flatMap((s) => s.cmds.map((c) => c.name));
-    config.xvEnabled = false;
-    assert.ok(!listedFor({ isOwner: true }).includes('xv'), 'xv leaked into menu while disabled');
-    config.xvEnabled = true;
-    assert.ok(!listedFor({}).includes('xv'), 'xv leaked into menu for stranger while enabled');
-    assert.ok(listedFor({ isOwner: true }).includes('xv'), 'xv should show in owner menu when enabled');
-    assert.ok(listedFor({ isSudo: true }).includes('xv'), 'xv should show in sudo menu when enabled');
-    config.xvEnabled = false;
+    assert.ok(listedFor({}).includes('xv'), 'xv should show in the menu for everyone');
+    assert.ok(listedFor({ isOwner: true }).includes('xv'), 'xv should show in owner menu');
+    assert.ok(listedFor({ isSudo: true }).includes('xv'), 'xv should show in sudo menu');
+
+    // Config default: XV_ENABLED unset = enabled, false disables.
+    {
+      const { execFileSync } = require('child_process');
+      const readFlag = (env) => execFileSync(process.execPath,
+        ['-e', "console.log(require('./config').xvEnabled)"],
+        { cwd: require('path').join(__dirname, '..'), env: { ...process.env, ...env }, encoding: 'utf8' }).trim();
+      const unsetEnv = { ...process.env };
+      delete unsetEnv.XV_ENABLED;
+      const readUnset = () => execFileSync(process.execPath,
+        ['-e', "console.log(require('./config').xvEnabled)"],
+        { cwd: require('path').join(__dirname, '..'), env: unsetEnv, encoding: 'utf8' }).trim();
+      assert.strictEqual(readUnset(), 'true', 'XV_ENABLED unset must enable .xv');
+      assert.strictEqual(readFlag({ XV_ENABLED: 'true' }), 'true');
+      assert.strictEqual(readFlag({ XV_ENABLED: 'false' }), 'false', 'XV_ENABLED=false must disable .xv');
+      assert.strictEqual(readFlag({ XV_ENABLED: 'FALSE' }), 'false');
+      assert.strictEqual(readFlag({ XV_ENABLED: 'off' }), 'false');
+    }
 
     // URL validation (URL parser, https, xvideos.com + subdomains only)
     assert.ok(xvlib.validateXvUrl('https://www.xvideos.com/video123/adult-woman'));
@@ -518,7 +534,7 @@ require('../lib/updates');
       } };
     };
     try {
-      // Disabled (default): owner hears why, stranger hears nothing, no download.
+      // Disabled via XV_ENABLED=false: owner hears why, stranger hears nothing, no download.
       config.xvEnabled = false;
       let m = mkCtx({ isOwner: true });
       await xvCmd.run(m.ctx);
@@ -589,7 +605,7 @@ require('../lib/updates');
     } finally {
       xvlib.downloadAndSend = realDownloadAndSend;
       xvlib.searchXv = realSearch;
-      config.xvEnabled = false;
+      config.xvEnabled = true; // back to default
     }
 
     // Mock exec download: temp dir created + cleaned, size cap, one-at-a-time.
@@ -628,7 +644,7 @@ require('../lib/updates');
         /over limit/
       );
       assert.ok(!fs.existsSync(seenDir), 'temp dir deleted after failure');
-      config.xvEnabled = false;
+      config.xvEnabled = true; // back to default
     }
   }
 

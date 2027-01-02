@@ -1,7 +1,6 @@
 const fs = require('fs');
 const path = require('path');
 const store = require('../lib/store');
-const config = require('../config');
 
 // Bundled Vortex logo (ships with the repo, survives redeploys). The owner can
 // override it with .setmenu, which saves a custom image to data/menu.jpg.
@@ -55,11 +54,8 @@ function greeting(tz) {
 
 /** Commands the current user may see, grouped into ordered sections. */
 function buildSections(ctx) {
-  // .xv is hidden by default; it only appears in the menu when XV_ENABLED
-  // is on AND the viewer is owner/sudo, so customers/strangers never see it.
-  const xvVisible = config.xvEnabled && (ctx.isOwner || ctx.isSudo);
   const visible = [...ctx.commands].filter(
-    (c) => ((!c.hidden || (c.name === 'xv' && xvVisible)) && (!c.owner || ctx.isOwner))
+    (c) => (!c.hidden && (!c.owner || ctx.isOwner))
   );
   const sections = SECTIONS.map((s) => ({ ...s, cmds: visible.filter((c) => s.cats.includes(c.cat)) }));
   // any plugin category we do not know about still gets a section
@@ -173,8 +169,7 @@ module.exports = {
           if (section) return ctx.reply(`${sectionDetail(ctx, section)}\n\n${footer(ctx)}`);
 
           const cmd = ctx.getCommand(arg);
-          const xvVisible = config.xvEnabled && (ctx.isOwner || ctx.isSudo);
-          if (cmd && (!cmd.hidden || (cmd.name === 'xv' && xvVisible)) && (!cmd.owner || ctx.isOwner)) return ctx.reply(commandDetail(ctx, cmd));
+          if (cmd && !cmd.hidden && (!cmd.owner || ctx.isOwner)) return ctx.reply(commandDetail(ctx, cmd));
 
           const names = sections.map((s) => s.name.toLowerCase()).join(', ');
           return ctx.reply(`❌ No category or command called *${arg}*.\nCategories: ${names}`);

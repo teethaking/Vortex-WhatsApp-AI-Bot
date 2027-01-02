@@ -41,7 +41,8 @@ async function spotifyQuery(url) {
 
 /**
  * Adult-site download (.xv, reconciled with the old hidden .xvid):
- * env-gated (XV_ENABLED), owner/sudo only, private chats only — groups
+ * enabled by default (XV_ENABLED=false disables), owner/sudo only,
+ * private chats only — groups
  * are refused, never redirected to DM. Bare media, no caption/branding,
  * short errors in chat, full errors in logs. Strangers in public mode
  * still get a short refusal here because .xv is an explicit command;
@@ -69,7 +70,7 @@ async function xvDownload(ctx, url) {
  * .dl/.audio with an adult link: same gate as .xv, no bypass and no
  * duplicate downloader. Returns true when the url was adult (handled).
  * Non-privileged or group requests: silent in groups, short refusal in
- * DM only for owner/sudo (so the feature stays invisible to others).
+ * DM only for owner/sudo (adult .dl stays discreet for others).
  */
 async function adultDownload(ctx, url) {
   if (!actions.isXvid(url)) return false;
@@ -88,7 +89,7 @@ async function runXv(ctx) {
   const refusal = xv.permissionRefusal(ctx);
   if (refusal) {
     // Explicit .xv: owner/sudo always hear why; strangers only in DM
-    // when it is enabled (off = invisible, same as before).
+    // when it is enabled (disabled = silent for strangers).
     if ((ctx.isOwner || ctx.isSudo) || (xv.enabled() && !ctx.isGroup)) {
       await ctx.reply(refusal).catch(() => {});
     }
@@ -97,7 +98,7 @@ async function runXv(ctx) {
   const input = ctx.text.trim();
   if (!input || /^(on|off|status|help)$/i.test(input)) {
     return ctx.reply(
-      `xv is ON (XV_ENABLED). usage: ${ctx.config.prefix}xv <xvideos.com link> or ${ctx.config.prefix}xv <search words>, then reply with a number within 2 minutes. owner/sudo, private chat only, max ${xv.maxMb()}MB, 480p. 18+ only — whatsapp ban risk is yours. set XV_ENABLED=false in env to turn it off.`
+      `xv is ON (enabled by default). usage: ${ctx.config.prefix}xv <xvideos.com link> or ${ctx.config.prefix}xv <search words>, then reply with a number within 2 minutes. owner/sudo, private chat only, max ${xv.maxMb()}MB, 480p. 18+ only — whatsapp ban risk is yours. set XV_ENABLED=false in env to turn it off.`
     );
   }
   const link = findUrl(ctx);
@@ -133,10 +134,10 @@ module.exports = {
     },
     {
       // .xv replaces the old hidden .xvid (kept as alias, same gate).
-      // Hidden from menu unless XV_ENABLED and owner/sudo (general.js).
+      // Listed in the menu like any other command; using it stays
+      // owner/sudo + private chat only (lib/xv.js permissionRefusal).
       name: 'xv',
       aliases: ['xvid'],
-      hidden: true,
       desc: 'XVideos search/download (owner/sudo, private chat only): .xv <link or search words>, reply with a number',
       run: runXv,
     },
