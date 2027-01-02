@@ -68,7 +68,7 @@ module.exports = {
     gameCmd('hangman', ['hm'], 'Hangman: guess letters together'),
     gameCmd('scramble', ['unscramble'], 'Word Scramble: race to unscramble (.scramble 10)'),
     gameCmd('trivia', ['quiz'], 'Trivia: multiple choice quiz (.trivia 10 hard)'),
-    gameCmd('grid', ['wordgrid', 'wordsearch'], 'Word Grid: find 10 hidden words in an 8x8 grid, +10 aura each'),
+    gameCmd('grid', ['wordgrid', 'wordsearch'], 'Word Grid: find 14 hidden words in a 10x10 grid (across, down, diagonal, backwards), +10 aura each'),
     {
       name: 'join',
       desc: 'Join a Word Chain lobby',

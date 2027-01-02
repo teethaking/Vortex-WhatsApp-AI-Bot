@@ -214,7 +214,7 @@ Anyone in the chat can play. In private mode only the owner/sudo can start a gam
 | `.hangman` | Guess letters (or the whole word) together |
 | `.scramble [rounds]` | Race to unscramble words |
 | `.trivia [rounds] [easy/medium/hard]` | Multiple choice quiz (online questions, built-in fallback) |
-| `.grid` | Word Grid: 10 words hide in an 8x8 grid (masked list in the caption) — type a word in chat to claim it, +10 aura each, grid reposts with found words crossed out |
+| `.grid` | Word Grid: 14 words hide in a 10x10 grid, across/down/diagonal/backwards (masked list in the caption) — type a word in chat to claim it, +10 aura each, grid reposts with found words crossed out |
 | `.games` · `.lb` · `.endgame` | List, per-chat leaderboard, stop (host / group admin / owner) |
 
 ## Update notifications

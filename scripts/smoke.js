@@ -1110,20 +1110,34 @@ require('../lib/updates');
     }
   }
 
-// Word Grid (v3.3.7): 8x8, 10 placed words readable along their direction,
-// masked caption, find flow +10 aura, wrong words silent, complete summary.
+// Word Grid (v3.3.7, 10x10/14 words + direction quota v3.3.13): every
+// puzzle is exactly 5 horizontal / 5 vertical / 4 diagonal with all 8
+// directions present (random directions self-reinforced into all-horizontal
+// boards), words readable along their direction, strike lines land on the
+// first/last letter centres, masked caption, find flow +10 aura.
 {
   const grid = require('../lib/games/grid');
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 200; i++) {
     const puzzle = grid._test.buildPuzzle();
     assert.ok(puzzle, 'grid puzzle must build');
-    assert.strictEqual(puzzle.grid.length, 8);
-    assert.ok(puzzle.grid.every((row) => row.length === 8 && row.every((ch) => /^[a-z]$/.test(ch))));
-    assert.strictEqual(puzzle.placed.length, 10);
-    assert.deepStrictEqual(puzzle.placed.map((x) => x.word.length).sort((a, b) => a - b), [3, 3, 3, 4, 5, 5, 6, 7, 7, 8]);
+    assert.strictEqual(puzzle.grid.length, 10);
+    assert.ok(puzzle.grid.every((row) => row.length === 10 && row.every((ch) => /^[a-z]$/.test(ch))));
+    assert.strictEqual(puzzle.placed.length, 14);
+    assert.deepStrictEqual(
+      puzzle.placed.map((x) => x.word.length).sort((a, b) => a - b),
+      [3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10]
+    );
+    const dirs = puzzle.placed.map((x) => `${x.dr},${x.dc}`);
+    assert.strictEqual(dirs.filter((d) => d.startsWith('0,')).length, 5, '5 horizontal');
+    assert.strictEqual(dirs.filter((d) => d.endsWith(',0')).length, 5, '5 vertical');
+    assert.strictEqual(dirs.filter((d) => !d.startsWith('0,') && !d.endsWith(',0')).length, 4, '4 diagonal');
+    assert.strictEqual(new Set(dirs).size, 8, 'all 8 directions incl. reverses');
     for (const p of puzzle.placed) {
       const read = [...p.word].map((_, k) => puzzle.grid[p.r + p.dr * k][p.c + p.dc * k]).join('');
       assert.strictEqual(read, p.word, `placed word must read back: ${p.word}`);
+      const [x1, y1, x2, y2] = grid._test.strikeLine(p);
+      assert.strictEqual(x2 - x1, p.dc * (p.word.length - 1) * grid._test.CELL, `strike dx ${p.word}`);
+      assert.strictEqual(y2 - y1, p.dr * (p.word.length - 1) * grid._test.CELL, `strike dy ${p.word}`);
     }
   }
   assert.strictEqual(grid._test.mask('apple'), 'A____');
@@ -1138,7 +1152,7 @@ require('../lib/updates');
   assert.strictEqual(sent.length, 1, 'grid start posts one board');
   const cap = sent[0].caption || sent[0].text;
   assert.match(cap, /Word Grid/);
-  assert.match(cap, /10 words left/);
+  assert.match(cap, /14 words left/);
   assert.ok(!g.placed.some((p) => cap.includes(p.word.toUpperCase())), 'caption must mask every word');
   const ctx = { player: { jid: '2348000000000@s.whatsapp.net', name: 'Tee' }, msg: {} };
   await grid.onText(g, ctx, 'zzzzzz');
@@ -1146,9 +1160,9 @@ require('../lib/updates');
   for (const p of [...g.placed]) await grid.onText(g, ctx, p.word);
   const texts = sent.map((m) => m.caption || m.text || '');
   assert.ok(texts.some((t) => /found \*/.test(t) && /\+10 aura/.test(t)), 'find confirms +10 aura');
-  assert.ok(texts.some((t) => /9 words left/.test(t)), 'board updates words left');
+  assert.ok(texts.some((t) => /13 words left/.test(t)), 'board updates words left');
   assert.ok(texts.at(-1).includes('Word Grid complete') && texts.at(-1).includes('Time taken: 1m'), 'complete summary with time');
-  assert.ok(texts.at(-1).includes('10 words') && texts.at(-1).includes('+100 aura'), 'summary lists player aura');
+  assert.ok(texts.at(-1).includes('14 words') && texts.at(-1).includes('+140 aura'), 'summary lists player aura');
   assert.ok(g.over, 'game ends on completion');
 }
 
