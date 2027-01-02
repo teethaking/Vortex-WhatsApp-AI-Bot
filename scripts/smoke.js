@@ -711,6 +711,48 @@ require('../lib/updates');
     }
   }
 
+// Word Grid (v3.3.7): 8x8, 10 placed words readable along their direction,
+// masked caption, find flow +10 aura, wrong words silent, complete summary.
+{
+  const grid = require('../lib/games/grid');
+  for (let i = 0; i < 50; i++) {
+    const puzzle = grid._test.buildPuzzle();
+    assert.ok(puzzle, 'grid puzzle must build');
+    assert.strictEqual(puzzle.grid.length, 8);
+    assert.ok(puzzle.grid.every((row) => row.length === 8 && row.every((ch) => /^[a-z]$/.test(ch))));
+    assert.strictEqual(puzzle.placed.length, 10);
+    assert.deepStrictEqual(puzzle.placed.map((x) => x.word.length).sort((a, b) => a - b), [3, 3, 3, 4, 5, 5, 6, 7, 7, 8]);
+    for (const p of puzzle.placed) {
+      const read = [...p.word].map((_, k) => puzzle.grid[p.r + p.dr * k][p.c + p.dc * k]).join('');
+      assert.strictEqual(read, p.word, `placed word must read back: ${p.word}`);
+    }
+  }
+  assert.strictEqual(grid._test.mask('apple'), 'A____');
+  const sent = [];
+  const g = {
+    jid: '123@g.us', startedAt: Date.now() - 65000, over: false,
+    sock: { sendMessage: async (jid, content) => { sent.push(content); } },
+    say: async (text, mentions = []) => { sent.push({ text, mentions }); },
+    score: () => {}, end() { this.over = true; },
+  };
+  await grid.start(g);
+  assert.strictEqual(sent.length, 1, 'grid start posts one board');
+  const cap = sent[0].caption || sent[0].text;
+  assert.match(cap, /Word Grid/);
+  assert.match(cap, /10 words left/);
+  assert.ok(!g.placed.some((p) => cap.includes(p.word.toUpperCase())), 'caption must mask every word');
+  const ctx = { player: { jid: '2348000000000@s.whatsapp.net', name: 'Tee' }, msg: {} };
+  await grid.onText(g, ctx, 'zzzzzz');
+  assert.strictEqual(sent.length, 1, 'wrong word stays silent');
+  for (const p of [...g.placed]) await grid.onText(g, ctx, p.word);
+  const texts = sent.map((m) => m.caption || m.text || '');
+  assert.ok(texts.some((t) => /found \*/.test(t) && /\+10 aura/.test(t)), 'find confirms +10 aura');
+  assert.ok(texts.some((t) => /9 words left/.test(t)), 'board updates words left');
+  assert.ok(texts.at(-1).includes('Word Grid complete') && texts.at(-1).includes('Time taken: 1m'), 'complete summary with time');
+  assert.ok(texts.at(-1).includes('10 words') && texts.at(-1).includes('+100 aura'), 'summary lists player aura');
+  assert.ok(g.over, 'game ends on completion');
+}
+
   console.log(`smoke ok: ${cmds.length} commands, ${names.size} names`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -8,6 +8,7 @@ const MODS = {
   hangman: require('../lib/games/hangman'),
   scramble: require('../lib/games/scramble'),
   trivia: require('../lib/games/trivia'),
+  grid: require('../lib/games/grid'),
 };
 
 async function launch(ctx, id) {
@@ -66,6 +67,7 @@ module.exports = {
     gameCmd('hangman', ['hm'], 'Hangman: guess letters together'),
     gameCmd('scramble', ['unscramble'], 'Word Scramble: race to unscramble (.scramble 10)'),
     gameCmd('trivia', ['quiz'], 'Trivia: multiple choice quiz (.trivia 10 hard)'),
+    gameCmd('grid', ['wordgrid', 'wordsearch'], 'Word Grid: find 10 hidden words in an 8x8 grid, +10 aura each'),
     {
       name: 'join',
       desc: 'Join a Word Chain lobby',

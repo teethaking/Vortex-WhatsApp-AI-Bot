@@ -203,7 +203,7 @@ Owner only: `.setpp` `.setbio` `.block` `.unblock` `.afk reason` `.exportsession
 
 ## Games 🎮
 
-Anyone in the chat can play, even in private mode. One game runs per chat, any number of players.
+Anyone in the chat can play (in private mode only the owner/sudo, like every command). One game runs per chat, any number of players.
 
 | Command | Game |
 |---|---|
@@ -212,6 +212,7 @@ Anyone in the chat can play, even in private mode. One game runs per chat, any n
 | `.hangman` | Guess letters (or the whole word) together |
 | `.scramble [rounds]` | Race to unscramble words |
 | `.trivia [rounds] [easy/medium/hard]` | Multiple choice quiz (online questions, built-in fallback) |
+| `.grid` | Word Grid: 10 words hide in an 8x8 grid (masked list in the caption) — type a word in chat to claim it, +10 aura each, grid reposts with found words crossed out |
 | `.games` · `.lb` · `.endgame` | List, per-chat leaderboard, stop (host / group admin / owner) |
 
 ## Update notifications
